@@ -60,9 +60,16 @@ export function SettingsView({ api, settings, setSettings, onSignedOut, onClose,
     void setSiteHidden(site, !show).catch(() => {});
     if (!show) onHideSite();
   };
-  const signOut = async () => {
+  const [vault, setVault] = useState<{ sites: string[]; fallback: boolean } | null>(null);
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    void rpc<{ sites: string[]; fallback: boolean }>({ type: 'wera:vault', op: 'list' }).then(setVault, () => setVault(null));
+  }, []);
+  const kept = !!vault && (vault.sites.length > 0 || vault.fallback);
+  const forget = (site: string | null) => void rpc<{ sites: string[]; fallback: boolean }>({ type: 'wera:vault', op: 'forget', site }).then(setVault, () => {});
+  const signOut = async (keepPasswords = false) => {
     setBusy(true);
-    await rpc({ type: 'wera:sign-out' }).catch(() => null);
+    await rpc({ type: 'wera:sign-out', keepPasswords }).catch(() => null);
     setBusy(false);
     onSignedOut();
     onClose();
@@ -81,8 +88,37 @@ export function SettingsView({ api, settings, setSettings, onSignedOut, onClose,
             {who?.email && <p className="truncate text-[11px] text-faint">{who.email}</p>}
           </div>
           <a href={api.dashboardUrl('/')} target="_blank" rel="noreferrer" title="Open the Wera dashboard" className="grid size-7 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-text"><ExternalLink className="size-3.5" /></a>
-          <Button variant="ghost" className="px-2 py-1" onClick={() => void signOut()} busy={busy}>Sign out</Button>
+          <Button variant="ghost" className="px-2 py-1" onClick={() => (kept ? setAsking(true) : void signOut())} busy={busy}>Sign out</Button>
         </div>
+      )}
+      {asking && (
+        <div role="alertdialog" aria-label="Sign out" className="space-y-2 rounded-card border border-border bg-surface px-3 py-2.5 text-xs">
+          <p>Wera keeps job-site passwords in this browser. Delete them as you sign out?</p>
+          <div className="flex gap-1.5">
+            <Button variant="primary" className="px-2.5 py-1" busy={busy} onClick={() => void signOut(false)}>Sign out and delete them</Button>
+            <Button className="px-2.5 py-1" busy={busy} onClick={() => void signOut(true)}>Keep them</Button>
+          </div>
+        </div>
+      )}
+      {kept && (
+        <Group title="Job-site passwords">
+          <p className="text-[11px] text-muted">Kept in this browser, encrypted, for the accounts job sites ask for. Wera's server never sees them.</p>
+          <ul className="space-y-1">
+            {vault.sites.map((s) => (
+              <li key={s} className="flex items-center gap-2 text-xs">
+                <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{s}</span>
+                <button type="button" aria-label={`Delete the password for ${s}`} className="text-[11px] text-muted hover:text-text" onClick={() => forget(s)}>Delete</button>
+              </li>
+            ))}
+            {vault.fallback && (
+              <li className="flex items-center gap-2 text-xs">
+                <span className="min-w-0 flex-1 truncate text-[11px]">One password for other sites (from an older version)</span>
+                <button type="button" aria-label="Delete the password for other sites" className="text-[11px] text-muted hover:text-text" onClick={() => forget('*')}>Delete</button>
+              </li>
+            )}
+          </ul>
+          <Button className="px-2.5 py-1" onClick={() => forget(null)}>Delete all</Button>
+        </Group>
       )}
       <Group title="Filling">
         <Toggle label="Answer with AI" hint="Fields your details do not cover, from your profile and resume. Unsure answers wait for you." on={settings.aiSuggest} set={(v) => setSettings({ aiSuggest: v })} />

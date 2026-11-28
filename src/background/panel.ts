@@ -8,7 +8,8 @@ import { clearProfileCache } from '../shared/profileCache';
 import { DEFAULT_SERVER, loadSession, normalizeServer, rememberTabJob, saveSession, setPendingServer } from '../shared/storage';
 import { signedInApi } from './jobs';
 import * as frames from './frames';
-import { jobSitePassword, setJobSitePassword, strongPassword } from './vault';
+import { forgetJobSitePasswords, jobSitePassword, jobSitePasswords, setJobSitePassword, strongPassword } from './vault';
+import { isJobSiteHost } from '../shared/jobSites';
 
 /** Puts the panel on the tab's page (once) and tells it to show: open, and fill, when asked; formFrame: a frame holds the form. */
 export async function ensurePanel(tabId: number, opts: { open?: boolean; fill?: boolean; formFrame?: boolean } = {}): Promise<boolean> {
@@ -50,6 +51,8 @@ export async function handlePanel(msg: PanelRequest, tabId: number, frameId: num
         if (s) await new WeraApi(s.server, s.token, undefined, (p) => void notifyDashboard(s.server, p)).disconnect().catch(() => {});
         await saveSession(null);
         await clearProfileCache();
+        // Job-site passwords go with the account unless the person chose to keep them (#265).
+        if (!msg.keepPasswords) await forgetJobSitePasswords(null);
         return null;
       });
     case 'wera:panel-ensure':
@@ -61,9 +64,16 @@ export async function handlePanel(msg: PanelRequest, tabId: number, frameId: num
       // Only the panel (the top frame) reads the password, and only to show or copy it there.
       if (frameId !== 0) return { ok: false, status: 403, error: 'only the Wera panel reads the password' };
       return settle(async () => {
-        if (msg.op === 'set') await setJobSitePassword(msg.password ?? '');
-        if (msg.op === 'generate') await setJobSitePassword(strongPassword());
-        return jobSitePassword();
+        if (msg.op === 'list') return jobSitePasswords();
+        if (msg.op === 'forget') {
+          await forgetJobSitePasswords(msg.site ?? null);
+          return jobSitePasswords();
+        }
+        const site = msg.site ?? '';
+        if (!site || !isJobSiteHost(site)) return '';
+        if (msg.op === 'set') await setJobSitePassword(site, msg.password ?? '');
+        if (msg.op === 'generate') await setJobSitePassword(site, strongPassword());
+        return jobSitePassword(site);
       });
     case 'wera:pending-server':
       return settle(async () => {

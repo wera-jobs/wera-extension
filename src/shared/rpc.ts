@@ -22,6 +22,8 @@ export interface FrameOps {
   log: { args: []; result: { frameId: number; url: string; entries: LogEntry[] }[] };
   /** Fills a job site's own account page (Workday's Create Account or Sign In): email and password, never its button. */
   account: { args: [email: string]; result: { filled: number; page: 'create' | 'sign-in' | null } };
+  /** The tab's job-site account form, if one shows on a known applicant system: its host and kind (no password). */
+  accountFrame: { args: []; result: { frameId: number; host: string; page: 'create' | 'sign-in' } | null };
 }
 
 export type FrameOp = keyof FrameOps;
@@ -30,7 +32,7 @@ export type PanelRequest =
   | { type: 'wera:api'; method: string; args: unknown[] }
   | { type: 'wera:frames'; op: FrameOp; args: unknown[] }
   | { type: 'wera:sign-in'; server: string; email: string; password: string }
-  | { type: 'wera:sign-out' }
+  | { type: 'wera:sign-out'; keepPasswords?: boolean }
   /** The page script found a job page (or a form in a frame): show the panel. */
   | { type: 'wera:panel-ensure'; open?: boolean; fill?: boolean }
   /** The application went through and the user wants the tab gone (see panel/AppliedAlert.tsx). */
@@ -40,7 +42,8 @@ export type PanelRequest =
   /** Signed out, the user is connecting through another Wera server's dashboard: its connect page may hand over a key. */
   | { type: 'wera:pending-server'; server: string }
   /** The job-site password kept in this browser (see background/vault.ts): read, keep, or make one. */
-  | { type: 'wera:vault'; op: 'get' | 'set' | 'generate'; password?: string };
+  /** The job-site password vault: one password per site (#265); 'list' and 'forget' are for Settings. */
+  | { type: 'wera:vault'; op: 'get' | 'set' | 'generate' | 'list' | 'forget'; site?: string | null; password?: string };
 
 export const isPanelRequest = (m: unknown): m is PanelRequest => {
   const t = (m as { type?: unknown } | null)?.type;

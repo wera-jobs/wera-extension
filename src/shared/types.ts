@@ -305,6 +305,7 @@ export type ContentRequest =
   | { type: 'wera:press-apply' }
   | { type: 'wera:highlight'; id: string }
   | { type: 'wera:account'; email: string; password: string }
+  | { type: 'wera:account-probe' }
   /** The user pressed Stop: the fill under way in this frame ends after the field it is on. */
   | { type: 'wera:stop' }
   /** The choices custom dropdowns offer (opened and closed again), by field id. */

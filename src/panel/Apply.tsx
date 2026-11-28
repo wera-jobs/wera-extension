@@ -434,15 +434,25 @@ function Completion({ rows, open: start }: { rows: Row[]; open: boolean }) {
  * person's job-site password, kept only in this browser. Wera never presses the page's button.
  */
 function AccountHelp({ api }: { api: WeraApi }) {
+  // The account form's site (a known applicant system): its own password (#265).
+  const [site, setSite] = useState<string | null>(null);
   const [password, setPassword] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
   const [shown, setShown] = useState(false);
+  const [replacing, setReplacing] = useState(false);
   useEffect(() => {
-    void rpc<string>({ type: 'wera:vault', op: 'get' }).then(setPassword, () => setPassword(''));
+    void frames('accountFrame').then(async (at) => {
+      if (!at) return setSite('');
+      setSite(at.host);
+      setPassword(await rpc<string>({ type: 'wera:vault', op: 'get', site: at.host }));
+    }, () => setSite(''));
   }, []);
-  const vault = async (op: 'set' | 'generate', value?: string) => setPassword(await rpc<string>({ type: 'wera:vault', op, password: value }));
+  const vault = async (op: 'set' | 'generate', value?: string) => {
+    setPassword(await rpc<string>({ type: 'wera:vault', op, site, password: value }));
+    setReplacing(false);
+  };
   const fill = async () => {
     setBusy(true);
     setDone('');
@@ -458,30 +468,33 @@ function AccountHelp({ api }: { api: WeraApi }) {
       setBusy(false);
     }
   };
-  if (password === null) return null;
+  // Only on a known applicant system's account form: nowhere else does Wera offer a password.
+  if (!site || password === null) return null;
+  const choose = (
+    <div className="space-y-1.5">
+      <Button className="w-full" onClick={() => void vault('generate')}>Make a strong password for {site}</Button>
+      <div className="flex gap-1.5">
+        <input type="password" aria-label="Your password for this site" placeholder="Or type your own" value={typed} onChange={(e) => setTyped(e.target.value)}
+          className="min-w-0 flex-1 rounded-md border border-border bg-surface-2 px-2 py-1 text-xs text-text" />
+        <Button className="px-2 py-1" onClick={() => { if (typed.length >= 8) void vault('set', typed).then(() => setTyped('')); }}>Keep</Button>
+      </div>
+    </div>
+  );
   return (
     <div className="space-y-2 rounded-card border border-border bg-surface px-3 py-2.5 text-xs">
-      <p className="font-medium">Your job-site password</p>
-      <p className="text-muted">One password for the accounts job sites ask for (Workday wants one per company). It stays in this browser, encrypted; Wera's server never sees it.</p>
-      {password ? (
+      <p className="font-medium">Your password for {site}</p>
+      <p className="text-muted">Each job site gets its own, so one site's breach gives away no other. It stays in this browser, encrypted; Wera's server never sees it. Change or delete it in Settings.</p>
+      {password && !replacing ? (
         <>
           <div className="flex items-center gap-2">
             <code className="min-w-0 flex-1 truncate rounded bg-surface-2 px-2 py-1 font-mono text-[11px]">{shown ? password : '•'.repeat(12)}</code>
             <button type="button" className="text-[11px] text-muted hover:text-text" onClick={() => setShown((v) => !v)}>{shown ? 'Hide' : 'Show'}</button>
             <button type="button" className="text-[11px] text-muted hover:text-text" onClick={() => void navigator.clipboard.writeText(password).catch(() => {})}>Copy</button>
+            <button type="button" className="text-[11px] text-muted hover:text-text" onClick={() => setReplacing(true)}>Change</button>
           </div>
           <Button variant="primary" className="w-full" busy={busy} onClick={() => void fill()}>Fill my email and password</Button>
         </>
-      ) : (
-        <div className="space-y-1.5">
-          <Button className="w-full" onClick={() => void vault('generate')}>Make a strong password for me</Button>
-          <div className="flex gap-1.5">
-            <input type="password" aria-label="Your job-site password" placeholder="Or type your own" value={typed} onChange={(e) => setTyped(e.target.value)}
-              className="min-w-0 flex-1 rounded-md border border-border bg-surface-2 px-2 py-1 text-xs text-text" />
-            <Button className="px-2 py-1" onClick={() => { if (typed.length >= 8) void vault('set', typed).then(() => setTyped('')); }}>Keep</Button>
-          </div>
-        </div>
-      )}
+      ) : choose}
       {done && <p className="text-muted">{done}</p>}
     </div>
   );
