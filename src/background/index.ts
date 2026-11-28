@@ -8,6 +8,7 @@ import { markApplying, passApplying } from '../shared/flow';
 import { isJobRequest } from '../shared/jobs';
 import { log } from '../shared/log';
 import { isPanelRequest } from '../shared/rpc';
+import { handleSession, isSessionRequest } from '../shared/session';
 import { cleanRules, RULES_EVERY_MS, RULES_KEY } from '../shared/remoteRules';
 import { DEFAULT_SERVER, forgetTab, loadSession, passTabJob, pendingServer } from '../shared/storage';
 import { acceptDashboardKey } from './connect';
@@ -57,6 +58,13 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 watchQueue();
 void pumpQueue();
+
+// Session storage for content scripts that can't reach it themselves (Firefox: #266).
+chrome.runtime.onMessage.addListener((msg: unknown, sender, reply) => {
+  if (!isSessionRequest(msg) || sender.id !== chrome.runtime.id) return false;
+  void handleSession(msg).then(reply);
+  return true;
+});
 
 // Queue changes from panels and pages, one at a time in the background (#270). The sender's tab is the one reported on.
 chrome.runtime.onMessage.addListener((msg: { type?: string } & Partial<QueueOp>, sender, reply) => {

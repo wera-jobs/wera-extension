@@ -102,7 +102,9 @@ export async function closeTab(tabId: number): Promise<void> {
   const siblings = await chrome.tabs.query({ windowId: tab.windowId });
   if (siblings.length > 1) return chrome.tabs.remove(tabId);
   const s = await loadSession();
-  await chrome.tabs.update(tabId, { url: s ? `${s.server}/tracker` : 'chrome://newtab/' });
+  // Firefox refuses chrome:// addresses (#266): signed out, the tab goes to a blank page there.
+  const newTab = typeof navigator !== 'undefined' && /firefox/i.test(navigator.userAgent) ? 'about:blank' : 'chrome://newtab/';
+  await chrome.tabs.update(tabId, { url: s ? `${s.server}/tracker` : newTab });
 }
 
 function runFrames(tabId: number, op: string, args: unknown[]): Promise<unknown> {

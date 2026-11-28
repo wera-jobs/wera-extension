@@ -1,3 +1,4 @@
+import { session } from './session';
 import type { JobDraft } from './types';
 import type { WeraUser } from './api';
 
@@ -38,21 +39,21 @@ interface TabJobEntry {
  * cleared when the browser closes.
  */
 export async function rememberTabJob(tabId: number, origin: string, jobId: number): Promise<void> {
-  const got = await chrome.storage.session.get(TAB_JOBS);
+  const got = await session().get(TAB_JOBS);
   const map = (got[TAB_JOBS] as Record<string, TabJobEntry> | undefined) ?? {};
   map[tabId] = { origin, jobId, at: Date.now() };
-  await chrome.storage.session.set({ [TAB_JOBS]: map });
+  await session().set({ [TAB_JOBS]: map });
 }
 
 export async function tabJob(tabId: number, origin: string): Promise<number | null> {
-  const got = await chrome.storage.session.get(TAB_JOBS);
+  const got = await session().get(TAB_JOBS);
   const hit = (got[TAB_JOBS] as Record<string, TabJobEntry> | undefined)?.[tabId];
   return hit && hit.origin === origin ? hit.jobId : null;
 }
 
 /** A recently remembered job on this tab across origins (e.g. careers page redirecting to Workday/Greenhouse). */
 export async function recentTabJob(tabId: number, maxAgeMs = TAB_JOB_TTL): Promise<number | null> {
-  const got = await chrome.storage.session.get(TAB_JOBS);
+  const got = await session().get(TAB_JOBS);
   const hit = (got[TAB_JOBS] as Record<string, TabJobEntry> | undefined)?.[tabId];
   if (!hit) return null;
   if (hit.at != null && Date.now() - hit.at > maxAgeMs) return null;
@@ -61,12 +62,12 @@ export async function recentTabJob(tabId: number, maxAgeMs = TAB_JOB_TTL): Promi
 
 /** Copies a tab's recent job to a new tab opened from it (e.g. clicking Apply that opens an ATS in a new tab). */
 export async function passTabJob(fromTabId: number, toTabId: number): Promise<void> {
-  const got = await chrome.storage.session.get(TAB_JOBS);
+  const got = await session().get(TAB_JOBS);
   const map = (got[TAB_JOBS] as Record<string, TabJobEntry> | undefined) ?? {};
   const hit = map[fromTabId];
   if (!hit || (hit.at != null && Date.now() - hit.at > TAB_JOB_TTL)) return;
   map[toTabId] = { ...hit, at: Date.now() };
-  await chrome.storage.session.set({ [TAB_JOBS]: map });
+  await session().set({ [TAB_JOBS]: map });
 }
 
 /** "http://192.168.4.68:3000/" -> "http://192.168.4.68:3000"; null when not http(s). */
@@ -94,7 +95,7 @@ export interface TabPage {
 }
 
 export async function tabPages(): Promise<Record<string, TabPage>> {
-  const got = await chrome.storage.session.get(TAB_PAGES);
+  const got = await session().get(TAB_PAGES);
   return (got[TAB_PAGES] as Record<string, TabPage> | undefined) ?? {};
 }
 
@@ -103,7 +104,7 @@ export async function notePage(tabId: number, patch: Partial<TabPage>): Promise<
   const next = { ...map[tabId], ...patch, at: Date.now() };
   map[tabId] = next;
   for (const [k, v] of Object.entries(map)) if (Date.now() - v.at > 12 * 3600_000) delete map[k];
-  await chrome.storage.session.set({ [TAB_PAGES]: map });
+  await session().set({ [TAB_PAGES]: map });
   return next;
 }
 
@@ -112,7 +113,7 @@ const PER_TAB = [TAB_JOBS, TAB_PAGES, 'wera.flows', 'wera.applying', 'wera.tabOp
 
 /** Forgets a closed tab in every per-tab map. */
 export async function forgetTab(tabId: number): Promise<void> {
-  const got = await chrome.storage.session.get(PER_TAB);
+  const got = await session().get(PER_TAB);
   const next: Record<string, unknown> = {};
   for (const key of PER_TAB) {
     const map = got[key] as Record<string, unknown> | undefined;
@@ -121,19 +122,19 @@ export async function forgetTab(tabId: number): Promise<void> {
       next[key] = rest;
     }
   }
-  if (Object.keys(next).length) await chrome.storage.session.set(next);
+  if (Object.keys(next).length) await session().set(next);
 }
 
 const PENDING_SERVER = 'wera.pendingServer';
 
 /** The other Wera server the user is connecting through (signed out), for an hour. */
 export async function pendingServer(): Promise<string | null> {
-  const got: Record<string, unknown> = await chrome.storage.session.get(PENDING_SERVER).catch(() => ({}));
+  const got: Record<string, unknown> = await session().get(PENDING_SERVER).catch(() => ({}));
   const p = got[PENDING_SERVER] as { server: string; at: number } | undefined;
   return p && Date.now() - p.at < 3_600_000 ? p.server : null;
 }
 
 export async function setPendingServer(server: string | null): Promise<void> {
-  if (server) await chrome.storage.session.set({ [PENDING_SERVER]: { server, at: Date.now() } });
-  else await chrome.storage.session.remove(PENDING_SERVER);
+  if (server) await session().set({ [PENDING_SERVER]: { server, at: Date.now() } });
+  else await session().remove(PENDING_SERVER);
 }

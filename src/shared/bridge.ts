@@ -1,6 +1,7 @@
 // The link between the Wera dashboard and the extension: a small script
 // on the dashboard's pages (registered for the user's own server), and
 // what the dashboard hands over when the user opens a job's site.
+import { session } from './session';
 
 export const BRIDGE_FROM_DASHBOARD = 'wera-dashboard';
 export const BRIDGE_FROM_EXTENSION = 'wera-extension';
@@ -56,7 +57,7 @@ export interface Handoff {
 
 /** The dashboard is about to open a job's site from tab `from`. */
 export async function expectHandoff(from: number, jobId: number, url: string): Promise<void> {
-  await chrome.storage.session.set({ [PENDING]: { from, jobId, url, at: Date.now() } });
+  await session().set({ [PENDING]: { from, jobId, url, at: Date.now() } });
 }
 
 const sameUrl = (a: string | undefined, b: string) => !!a && a.replace(/[#?].*$/, '').replace(/\/$/, '') === b.replace(/[#?].*$/, '').replace(/\/$/, '');
@@ -68,10 +69,10 @@ const sameUrl = (a: string | undefined, b: string) => !!a && a.replace(/[#?].*$/
  */
 export async function takeHandoff(tab: { id?: number; openerTabId?: number; pendingUrl?: string; url?: string }, tries = 6, delay = 120): Promise<boolean> {
   for (let i = 0; i < tries; i++) {
-    const got = await chrome.storage.session.get(PENDING);
+    const got = await session().get(PENDING);
     const p = got[PENDING] as { from: number; jobId: number; url: string; at: number } | undefined;
     if (p && Date.now() - p.at < 10_000 && (p.from === tab.openerTabId || sameUrl(tab.pendingUrl ?? tab.url, p.url))) {
-      await chrome.storage.session.remove(PENDING);
+      await session().remove(PENDING);
       await bindTab(tab.id!, { jobId: p.jobId, url: p.url, at: Date.now() });
       return true;
     }
@@ -81,7 +82,7 @@ export async function takeHandoff(tab: { id?: number; openerTabId?: number; pend
 }
 
 async function handoffs(): Promise<Record<string, Handoff>> {
-  const got = await chrome.storage.session.get(HANDOFFS);
+  const got = await session().get(HANDOFFS);
   return (got[HANDOFFS] as Record<string, Handoff> | undefined) ?? {};
 }
 
@@ -91,7 +92,7 @@ export async function bindTab(tabId: number, h: Handoff | null): Promise<void> {
   else delete map[tabId];
   // Old bindings go.
   for (const [k, v] of Object.entries(map)) if (Date.now() - v.at > HANDOFF_TTL) delete map[k];
-  await chrome.storage.session.set({ [HANDOFFS]: map });
+  await session().set({ [HANDOFFS]: map });
 }
 
 /** The job the dashboard opened this tab for, if any. */

@@ -2,6 +2,7 @@
 // the page script finds a posting or an application (or the user clicks
 // the toolbar icon). React, styled with the dashboard's design inside a
 // closed shadow root that is put back if the page rebuilds itself.
+import { session } from '../shared/session';
 import { StrictMode, useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { PageHandle } from '../page';
@@ -36,17 +37,17 @@ const TAB_OPEN_FOR = 30 * 60_000;
 
 /** The panel's last state in this tab: open, collapsed, or nothing recent. */
 export async function tabOpen(tabId: number, now = Date.now()): Promise<boolean | null> {
-  const got = await chrome.storage.session.get(TAB_OPEN).catch((): Record<string, unknown> => ({}));
+  const got = await session().get(TAB_OPEN).catch((): Record<string, unknown> => ({}));
   const e = (got[TAB_OPEN] as Record<string, { open: boolean; at: number }> | undefined)?.[tabId];
   return e && now - e.at < TAB_OPEN_FOR ? e.open : null;
 }
 
 async function rememberTabOpen(tabId: number, open: boolean): Promise<void> {
-  const got = await chrome.storage.session.get(TAB_OPEN);
+  const got = await session().get(TAB_OPEN);
   const now = Date.now();
   const map = Object.fromEntries(Object.entries((got[TAB_OPEN] as Record<string, { open: boolean; at: number }> | undefined) ?? {}).filter(([, e]) => now - e.at < TAB_OPEN_FOR));
   map[tabId] = { open, at: now };
-  await chrome.storage.session.set({ [TAB_OPEN]: map });
+  await session().set({ [TAB_OPEN]: map });
 }
 
 /** Messages the background sends the panel. */

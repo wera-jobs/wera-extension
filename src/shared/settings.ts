@@ -35,7 +35,9 @@ export const HIDDEN_SITES = 'wera.hiddenSites';
 /** The site a document belongs to: a frame's is the page around it. */
 export function siteKey(doc: Document): string {
   const ancestors = doc.location.ancestorOrigins;
-  const top = ancestors?.length ? ancestors[ancestors.length - 1]! : doc.location.origin;
+  const framed = doc.defaultView != null && doc.defaultView !== doc.defaultView.top;
+  // Firefox has no ancestorOrigins (#266): a frame's referrer is the page that holds it.
+  const top = ancestors?.length ? ancestors[ancestors.length - 1]! : framed && doc.referrer ? doc.referrer : doc.location.origin;
   try {
     return new URL(top).hostname;
   } catch {
