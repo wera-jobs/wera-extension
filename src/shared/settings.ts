@@ -58,6 +58,13 @@ export async function setSiteHidden(site: string, hidden: boolean): Promise<void
   await chrome.storage.local.set({ [HIDDEN_SITES]: map });
 }
 
+/** The user's own choices, without the remote switches: what Settings edits and saves (#267). */
+export async function loadUserSettings(): Promise<Settings> {
+  const got = await chrome.storage.local.get(SETTINGS_KEY);
+  return { ...DEFAULT_SETTINGS, ...(got[SETTINGS_KEY] as Partial<Settings> | undefined) };
+}
+
+/** The settings in force: the user's choices with any feature the remote rules switched off. */
 export async function loadSettings(): Promise<Settings> {
   const got = await chrome.storage.local.get([SETTINGS_KEY, RULES_KEY]);
   const own = { ...DEFAULT_SETTINGS, ...(got[SETTINGS_KEY] as Partial<Settings> | undefined) };

@@ -43,8 +43,11 @@ async function refreshRules(force = false): Promise<void> {
   const kept = got[RULES_KEY] as { at?: number } | undefined;
   if (!force && kept?.at && Date.now() - kept.at < RULES_EVERY_MS) return;
   const s = await loadSession().catch(() => null);
+  const server = s?.server ?? DEFAULT_SERVER;
+  // Rules come only from the user's own Wera, over https (or a server on this machine) (#267).
+  if (!/^https:\/\//.test(server) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(server)) return;
   try {
-    const res = await fetch(`${s?.server ?? DEFAULT_SERVER}/api/ext/rules`, { credentials: 'omit' });
+    const res = await fetch(`${server}/api/ext/rules`, { credentials: 'omit' });
     if (!res.ok) return;
     const rules = cleanRules(await res.json());
     if (rules) await chrome.storage.local.set({ [RULES_KEY]: { at: Date.now(), rules } });

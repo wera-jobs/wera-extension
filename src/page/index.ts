@@ -18,7 +18,7 @@ import type { JobConfirmed, JobRequest, SubmitReply } from '../shared/jobs';
 import { HIDDEN_SITES, SETTINGS_KEY, siteKey } from '../shared/settings';
 import type { FieldPurpose, JobDraft } from '../shared/types';
 import { startAssist } from './assist';
-import { loadRemoteRules, RULES_KEY } from '../shared/remoteRules';
+import { loadRemoteRules, remoteRules, RULES_KEY } from '../shared/remoteRules';
 
 export { pageKind } from '../content/detect';
 
@@ -256,5 +256,10 @@ if (typeof window !== 'undefined' && !window.__weraPage && typeof chrome !== 'un
   // The first look waits for the kept rules (a storage read): a form is never read without the server's site fixes.
   void loadRemoteRules().finally(() => watchForJobs(document));
   startAssist(document);
-  if (window === window.top && isJobSearchUrl(location.href)) watchBoardBadges(document);
+  // Board badges, unless the server switched them off everywhere (#267).
+  if (window === window.top && isJobSearchUrl(location.href)) {
+    void loadRemoteRules().then(() => {
+      if (remoteRules()?.switches?.boardBadges !== false) watchBoardBadges(document);
+    });
+  }
 }
