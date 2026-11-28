@@ -424,7 +424,7 @@ function TailorResume({ api, jobId }: { api: WeraApi; jobId: number }) {
       <FileText className="size-4 shrink-0 text-muted" />
       <div className="min-w-0 flex-1">
         <p className="text-xs font-medium">{score ? 'Resume tailored for this job' : 'Tailor your resume'}</p>
-        {score ? <TailoredLine score={score} /> : <p className="text-[11px] text-muted">{error || 'A copy written toward this job, used when Wera fills the application.'}</p>}
+        {score ? <TailoredLine score={score} api={api} /> : <p className="text-[11px] text-muted">{error || 'A copy written toward this job, used when Wera fills the application.'}</p>}
       </div>
       {score ? (
         <a href={api.dashboardUrl(`/jobs/${jobId}`)} target="_blank" rel="noreferrer" className="text-[11px] font-medium text-accent hover:underline">Edit</a>

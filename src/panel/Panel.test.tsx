@@ -823,6 +823,29 @@ describe('the Wera panel', () => {
     expect(calls.find((c) => c.name === 'tailorResume')?.args[0]).toBe(job.id);
   });
 
+  it('shows what tailoring changed and previews the pages before they are attached (#275)', async () => {
+    const doc = { id: 2, job_id: job.id, data: {}, layout: {}, fit: { one_page: true, summary: '' }, notes: ['Moved the Airflow pipeline work to the top'],
+      coverage: { matched: ['python', 'airflow', 'sql'], missing: ['dbt'], percent: 75 }, fit_score: { before: 70, after: 78 } };
+    const { calls } = fakeBackground({
+      job,
+      api: {
+        jobResume: () => doc,
+        jobKeywords: () => ({ keywords: [], coverage: { matched: ['python', 'sql'], missing: ['airflow', 'dbt'], percent: 50 } }),
+        previewResume: () => ({ pages: ['<svg xmlns="http://www.w3.org/2000/svg"><text>Ada</text></svg>'], measure: { pages: 1, fill: 0.9 } }),
+      },
+    });
+    render(<App handle={handle('posting')} show={show()} />);
+    await userEvent.click(await screen.findByRole('button', { name: /What changed/ }));
+    const changed = screen.getByLabelText('What tailoring changed');
+    expect(changed).toHaveTextContent('Added keywordsairflow');
+    expect(changed).toHaveTextContent('Still missingdbt');
+    expect(changed).toHaveTextContent('Moved the Airflow pipeline work to the top');
+    await userEvent.click(within(changed).getByRole('button', { name: /Preview the pages/ }));
+    const page = await screen.findByRole('img', { name: 'Page 1 of the tailored resume' });
+    expect(page.getAttribute('src')).toMatch(/^data:image\/svg\+xml;charset=utf-8,/);
+    expect(calls.find((c) => c.name === 'previewResume')?.args[0]).toMatchObject({ id: 2 });
+  });
+
   it('shows how the resume meets a job not in Wera yet, before it is saved', async () => {
     const { calls } = fakeBackground({
       job: null,

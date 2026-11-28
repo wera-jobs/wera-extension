@@ -250,7 +250,7 @@ function Docs({ api, page, a }: { api: WeraApi; page: PanelPageState; a: ReturnT
           <div className="min-w-0 flex-1">
             <p className="text-xs font-medium">Resume</p>
             <p className="truncate text-[11px] text-muted">{a.plan ? resumeText : 'attached when Wera fills the form'}</p>
-            {showTailoredScore ? <TailoredLine score={score} /> : chosen?.fit_score && (
+            {showTailoredScore ? <TailoredLine score={score} api={api} /> : chosen?.fit_score && (
               <p className="mt-0.5 text-[11px] text-muted">Fit <span className="font-mono font-semibold text-text">{chosen.fit_score.after}</span></p>
             )}
           </div>
