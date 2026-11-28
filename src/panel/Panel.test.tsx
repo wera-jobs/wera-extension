@@ -277,6 +277,18 @@ describe('the Wera panel', () => {
     expect(banner).toHaveTextContent('It is on-site, and you want remote work.');
   });
 
+  it('warns before applying again to a role already applied to under another address (#274)', async () => {
+    const { calls } = fakeBackground({
+      job: null, info: { text: 'Data Analyst at Acme.' },
+      api: { jobHistory: () => [{ job_id: 41, title: 'Data Analyst - Austin, TX', status: 'applied', applied_at: '2026-11-03T12:00:00Z', url: '', same_role: true }] },
+    });
+    render(<App handle={{ ...handle('posting'), company: 'Acme', title: 'Data Analyst (Remote)' }} show={show()} />);
+    const warn = await screen.findByRole('region', { name: 'Applied here before' });
+    expect(warn).toHaveTextContent('You applied to this role at Acme on Nov 3, under another address (applied). It looks like a repost.');
+    expect(within(warn).getByRole('link', { name: 'Data Analyst - Austin, TX' })).toHaveAttribute('href', 'https://wera.example/jobs/41');
+    expect(calls.find((c) => c.name === 'jobHistory')?.args).toEqual(['Acme', 'Data Analyst (Remote)', null]);
+  });
+
   it('fetches the resume file once, however often Autofill is pressed', async () => {
     const plan: PagePlan = { fields: [field('w1', 'First name', { purpose: 'first_name', value: 'Ada', source: 'details', group: 'details' })], next: null, errors: 0 };
     const { calls } = fakeBackground({ job, info: { hasForm: true }, frames: formPageFrames(plan) });

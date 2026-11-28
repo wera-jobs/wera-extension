@@ -1,7 +1,7 @@
 // The job the panel is on: its card (fit, title, company, tracker
 // status), Save for a posting, and what Wera did when the site confirmed
 // an application.
-import { Dealbreakers } from './Dealbreakers';
+import { AppliedBefore, Dealbreakers } from './Dealbreakers';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { Ban, Bookmark, ChevronDown, FileText, PartyPopper, Send, Sparkles, X, Zap } from 'lucide-react';
@@ -312,6 +312,7 @@ export function Posting({ api, page, tabId, onUseForm }: { api: WeraApi; page: P
   return (
     <div className="space-y-2">
       <Dealbreakers api={api} text={page.info?.text ?? ''} job={page.job} />
+      <AppliedBefore api={api} company={page.job?.company ?? page.handle.company} title={page.job?.title ?? page.handle.title} jobId={page.job?.id ?? null} />
       {stuck && !error ? <Notice tone="warn">The application didn't open. Press the site's own Apply button: Wera fills the form as soon as it shows.</Notice>
         : going ? <Notice tone="good">Opening the application: Wera fills it as soon as it shows.</Notice>
         : apply && (

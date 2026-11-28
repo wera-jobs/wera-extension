@@ -1,4 +1,5 @@
 import type { SavedAnswer } from './answers';
+import type { CompanyApplication } from './history';
 import type { Applicant, Education, Experience, JobDraft } from './types';
 
 export interface ApplicantView {
@@ -320,6 +321,23 @@ export class WeraApi {
   }
 
   /** The user's job for each address, in order (null where Wera has none): one request for a board's cards. */
+  /**
+   * The person's recent applications at a company (#274), or all of them with their companies when
+   * no company is given (a job board's cards). Empty on an older server.
+   */
+  async jobHistory(company = '', title = '', jobId: number | null = null): Promise<CompanyApplication[]> {
+    const q = new URLSearchParams();
+    if (company) q.set('company', company.slice(0, 200));
+    if (title) q.set('title', title.slice(0, 300));
+    if (jobId) q.set('job_id', String(jobId));
+    try {
+      return (await this.call<{ applications: CompanyApplication[] }>(`/api/ext/jobs/history?${q.toString()}`)).applications ?? [];
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return [];
+      throw e;
+    }
+  }
+
   async lookupMany(urls: string[]): Promise<(WeraJob | null)[]> {
     try {
       return (await this.call<{ jobs: (WeraJob | null)[] }>('/api/ext/jobs/lookup-batch', { method: 'POST', body: JSON.stringify({ urls }) })).jobs;

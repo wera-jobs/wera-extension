@@ -1,6 +1,7 @@
 // The background's side of the job page: it looks the page's job up in
 // Wera, learns details from forms, and marks a job applied when the site confirms
 // the application. Signed-in calls happen here, never in the page.
+import { historyFor, type CompanyApplication } from '../shared/history';
 import { addToQueue, queueSubmitted } from './queue';
 import { WeraApi, type WeraJob } from '../shared/api';
 import { notifyDashboard, sameRole, tabHandoff } from '../shared/bridge';
@@ -185,8 +186,11 @@ const BOARD_HOST = /(^|\.)(linkedin\.com|indeed\.[a-z.]+|glassdoor\.[a-z.]+)$/i;
 const badgeCache = new Map<string, { at: number; res: BadgeResult }>();
 
 /** Forgets the job boards' badges (the user's jobs changed in the dashboard). */
+let historyCache: { at: number; list: CompanyApplication[] } | null = null;
+
 export function clearBadgeCache() {
   badgeCache.clear();
+  historyCache = null;
 }
 const BADGE_TTL = 10 * 60_000;
 
@@ -205,6 +209,22 @@ function badgeFor(item: BadgeQuery, found: WeraJob | null, skills: string[]): Ba
   return { key: item.key, score: quick, source: quick != null ? 'keywords' : null };
 }
 
+/** The person's recent applications, kept five minutes (one request per board page, not per card). */
+async function recentApplications(api: WeraApi): Promise<CompanyApplication[]> {
+  if (historyCache && Date.now() - historyCache.at < 5 * 60_000) return historyCache.list;
+  const list = await api.jobHistory().catch(() => [] as CompanyApplication[]);
+  historyCache = { at: Date.now(), list };
+  return list;
+}
+
+/** A card not on the tracker: a repost of a role applied to lately, or how many applications at its company (#274). */
+function withHistory(res: BadgeResult, item: BadgeQuery, all: CompanyApplication[]): BadgeResult {
+  if (res.status && res.status !== 'saved') return res;
+  const here = historyFor(all, item.company, item.title);
+  if (!here.length) return res;
+  return { ...res, ...(here.some((h) => h.same_role) ? { repost: true } : {}), companyApplied: here.length };
+}
+
 async function scoreBoardCards(api: WeraApi, items: BadgeQuery[]): Promise<BadgeResult[]> {
   const cached = await loadProfileCache(api.dashboardUrl('')).catch(() => null);
   const skills = cached?.view.skills ?? (await api.applicant().then((v) => v.skills).catch(() => [] as string[]));
@@ -216,10 +236,13 @@ async function scoreBoardCards(api: WeraApi, items: BadgeQuery[]): Promise<Badge
     else todo.push(item);
   }
   if (!todo.length) return out;
-  // One request for all the cards (older servers: one each).
-  const found = await api.lookupMany(todo.map((i) => i.url)).catch(() => todo.map(() => null));
+  // One request for all the cards (older servers: one each), and one for the person's recent applications.
+  const [found, history] = await Promise.all([
+    api.lookupMany(todo.map((i) => i.url)).catch(() => todo.map(() => null)),
+    recentApplications(api),
+  ]);
   todo.forEach((item, i) => {
-    const res = badgeFor(item, found[i] ?? null, skills);
+    const res = withHistory(badgeFor(item, found[i] ?? null, skills), item, history);
     badgeCache.set(item.url, { at: Date.now(), res });
     out.push(res);
   });

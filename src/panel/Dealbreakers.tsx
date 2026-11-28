@@ -6,6 +6,7 @@ import { OctagonAlert } from 'lucide-react';
 import { dealbreakers, type Dealbreaker } from '../content/dealbreakers';
 import type { ApplicantView, WeraApi, WeraJob } from '../shared/api';
 import { loadProfileCache } from '../shared/profileCache';
+import type { CompanyApplication } from '../shared/history';
 
 /** The person's details: the panel's cached copy at once, else asked of Wera. */
 function useApplicantView(api: WeraApi | null): ApplicantView | null {
@@ -49,6 +50,45 @@ export function Dealbreakers({ api, text, job }: { api: WeraApi | null; text: st
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+const STATUS: Record<string, string> = { applied: 'applied', interviewing: 'interviewing', offer: 'an offer', rejected: 'rejected' };
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
+
+/**
+ * Applying again (#274): the same role applied to lately under another address (a repost, another
+ * city), or other recent applications at this company (many employers wait months between them).
+ */
+export function AppliedBefore({ api, company, title, jobId }: { api: WeraApi | null; company: string; title: string; jobId: number | null }) {
+  const [list, setList] = useState<CompanyApplication[]>([]);
+  useEffect(() => {
+    if (!api || !company) return;
+    let gone = false;
+    void api.jobHistory(company, title, jobId).then((l) => !gone && setList(l), () => {});
+    return () => {
+      gone = true;
+    };
+  }, [api, company, title, jobId]);
+  if (!api || !list.length) return null;
+  const same = list.filter((a) => a.same_role);
+  const rejected = list.find((a) => a.status === 'rejected');
+  return (
+    <section aria-label="Applied here before" className="space-y-1 rounded-card border border-warn/40 bg-warn/5 px-3 py-2.5 text-xs">
+      {same.length > 0 ? (
+        <p className="font-medium">You applied to this role at {company}{same[0]!.applied_at ? ` on ${when(same[0]!.applied_at)}` : ''}, under another address ({STATUS[same[0]!.status] ?? same[0]!.status}). It looks like a repost.</p>
+      ) : (
+        <p className="font-medium">You applied to {list.length} other role{list.length === 1 ? '' : 's'} at {company} in the last six months.</p>
+      )}
+      <ul className="space-y-0.5 text-[11px] text-muted">
+        {list.slice(0, 3).map((a) => (
+          <li key={a.job_id}>
+            <a href={api.dashboardUrl(`/jobs/${a.job_id}`)} target="_blank" rel="noreferrer" className="hover:text-text hover:underline">{a.title}</a> · {STATUS[a.status] ?? a.status}{a.applied_at ? ` ${when(a.applied_at)}` : ''}
+          </li>
+        ))}
+      </ul>
+      {rejected && <p className="text-[11px] text-muted">Many employers wait three to six months after a rejection before considering a new application.</p>}
     </section>
   );
 }

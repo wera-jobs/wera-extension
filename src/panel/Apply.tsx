@@ -1,7 +1,7 @@
 // An application in the Wera panel: one Autofill button, then only what
 // still needs the user (with why), Continue on multi-page forms, the
 // resume and cover letter Wera uses, and what it filled.
-import { Dealbreakers } from './Dealbreakers';
+import { AppliedBefore, Dealbreakers } from './Dealbreakers';
 import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Copy, FileText, Flag, PenLine, RefreshCw, Sparkles, Square, Zap, Undo2, Ban } from 'lucide-react';
@@ -60,6 +60,9 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
         </Notice>
       )}
       {a.phase === 'idle' && <Dealbreakers api={api} text={page.info?.text ?? ''} job={page.job} />}
+      {a.phase === 'idle' && !(page.job?.application_status && PAST_APPLIED.has(page.job.application_status)) && (
+        <AppliedBefore api={api} company={page.job?.company ?? page.handle.company} title={page.job?.title ?? page.handle.title} jobId={page.job?.id ?? null} />
+      )}
       {(a.plan?.gate ?? page.info?.gate) && <Notice tone="warn">{a.plan?.gate ?? page.info?.gate}</Notice>}
       {/account|sign in/i.test(a.plan?.gate ?? page.info?.gate ?? '') && <AccountHelp api={api} />}
       {page.job?.application_status && PAST_APPLIED.has(page.job.application_status) && !page.submitted && (
