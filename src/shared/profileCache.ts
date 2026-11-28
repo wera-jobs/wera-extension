@@ -30,5 +30,10 @@ export async function saveProfileCache(server: string, view: ApplicantView, save
 }
 
 export async function clearProfileCache(): Promise<void> {
-  await session().remove(KEY).catch(() => {});
+  // Never throws: a stale cache costs one extra request, a failed clear must not break a save.
+  try {
+    await session().remove(KEY);
+  } catch {
+    // no session area here
+  }
 }
