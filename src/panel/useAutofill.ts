@@ -13,14 +13,15 @@ import { detailCorrection } from '../shared/details';
 import { describeError } from '../shared/errors';
 import { loadFlow, markApplying, saveFlow, takeApplying, type Flow } from '../shared/flow';
 import { queuedHere, reportQueue } from '../shared/queue';
+import { neverFill, neverKey, setNeverFill } from '../shared/neverFill';
 import { clearProfileCache, loadProfileCache, saveProfileCache } from '../shared/profileCache';
 import { log } from '../shared/log';
 import { frames } from '../shared/rpc';
-import type { Settings } from '../shared/settings';
+import { siteKey, type Settings } from '../shared/settings';
 import type { Applicant, ApplicantKey, FillResult, JobDraft, PagePlan, Profile, ScanRequest } from '../shared/types';
 import { answersToLearn } from '../shared/learn';
 import { payFromText } from '../content/facts';
-import { asSalaryOffer, chunk, fitsPurpose, followUpOf, isFollowUp, isGuess, isSalary, LETTER, mayChoose, needsDraft, needsLetter, needsSuggestion, needsYou, pool, readsLikeAnswer, RESUME, rowLabel, rowsFor, type Row } from './rows';
+import { asSalaryOffer, chunk, fitsPurpose, followUpOf, isFollowUp, isGuess, isSalary, LETTER, mayChoose, needsDraft, needsLetter, needsSuggestion, needsYou, pool, readsLikeAnswer, RESUME, rowLabel, rowsFor, withNever, type Row } from './rows';
 import type { PanelEvent, PanelPageState } from './usePanelPage';
 
 export { needsYou, type Row } from './rows';
@@ -82,6 +83,11 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
   // Fields Wera filled that the person then changed on the page, and whether this page was reported.
   const changedIds = useRef(new Set<string>());
   const reported = useRef(false);
+  // Fields the person told Wera never to fill on this site (#271).
+  const never = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    void neverFill(siteKey(document)).then((k) => (never.current = k), () => {});
+  }, []);
   const runIdRef = useRef(0);
   const siteRef = useRef('');
   // The employer asks for no AI, and the user chose to have Wera draft anyway.
@@ -226,7 +232,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
           }
         }
       }
-      const next = rowsFor(p, view.sources, payFromText(posting.description));
+      const next = withNever(rowsFor(p, view.sources, payFromText(posting.description)), never.current, neverKey);
       log.info('autofill', `read ${next.length} fields; Wera knows ${next.filter((r) => r.checked).length}`);
       setPlan(p);
       setRows(next);
@@ -529,6 +535,27 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     };
   }, [page.handle]);
 
+  /** Undo autofill (#271): puts the fields Wera filled (or just these) back as they were. */
+  const undo = useCallback(async (ids?: string[]) => {
+    const got = await frames('revert', ids).catch((e: unknown) => {
+      log.warn('autofill', 'undo failed', e);
+      return [];
+    });
+    const back = new Set(got.filter((r) => r.ok).map((r) => r.id));
+    const stuck = got.filter((r) => !r.ok);
+    setRows((rs) => rs.map((r) => (back.has(r.id) ? { ...r, status: undefined, result: '', reverted: true, drafted: false, chosen: false, note: 'put back as it was' } : r)));
+    if (stuck.length) setNotice(`Put back ${back.size}; ${stuck.length} Wera couldn't clear: change ${stuck.length === 1 ? 'it' : 'them'} on the page.`);
+    else if (back.size) setNotice(ids ? 'Put back as it was.' : `Put ${back.size} field${back.size === 1 ? '' : 's'} back as they were.`);
+  }, []);
+
+  /** Never fill this field on this site again, or fill it again (#271). */
+  const setNever = useCallback(async (row: Row, on: boolean) => {
+    never.current = await setNeverFill(siteKey(document), neverKey(row), on);
+    setRows((rs) => rs.map((r) => (neverKey(r) === neverKey(row)
+      ? (on ? { ...r, checked: false, never: true, note: 'you told Wera never to fill this here' } : { ...r, never: false, note: undefined })
+      : r)));
+  }, []);
+
   /** The page as it is now, once what went in has settled. */
   const rescan = useCallback(async (): Promise<PagePlan | null> => {
     const req = scanReq.current;
@@ -545,7 +572,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     if (!now) return [];
     // New fields only: one the page merely re-rendered (a new mark, same label and kind) is not new.
     const seen = new Set(known.flatMap((x) => [x.id, `${x.label}|${x.kind}`]));
-    const fresh = rowsFor(now, sources.current, payFromText(posting.description)).filter((x) => !seen.has(x.id) && !seen.has(`${x.label}|${x.kind}`));
+    const fresh = withNever(rowsFor(now, sources.current, payFromText(posting.description)), never.current, neverKey).filter((x) => !seen.has(x.id) && !seen.has(`${x.label}|${x.kind}`));
     if (!fresh.length) return [];
     log.info('autofill', `${fresh.length} field(s) appeared after filling`);
     setPlan(now);
@@ -923,5 +950,5 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
   const busy = phase === 'reading' || phase === 'filling' || phase === 'thinking' || phase === 'stopping' || phase === 'continuing';
   /** A fill the user can stop. */
   const stoppable = phase === 'reading' || phase === 'filling' || phase === 'thinking';
-  return { stop, stoppable, phase, plan, rows, error, warnings, notice, resume, resumes, selectedResumeId, selectResume, letter, flow, thinking, busy, noAiHere: noAiHere && !draftAnyway, corrections, acceptCorrection, dismissCorrection, autofill, fillOne, acceptGuesses, continueOn, writeLetter, saveLetter, tailor, learn, setNotice, draftDespitePolicy };
+  return { stop, stoppable, phase, plan, rows, error, warnings, notice, resume, resumes, selectedResumeId, selectResume, letter, flow, thinking, busy, noAiHere: noAiHere && !draftAnyway, corrections, acceptCorrection, dismissCorrection, autofill, fillOne, acceptGuesses, continueOn, writeLetter, saveLetter, tailor, learn, setNotice, draftDespitePolicy, undo, setNever };
 }

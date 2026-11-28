@@ -209,6 +209,39 @@ describe('the Wera panel', () => {
     await waitFor(() => expect(calls.find((c) => c.name === 'addRunFields')?.args.slice(1)).toEqual(['Greenhouse', [{ purpose: 'first_name', kind: 'text', filled: true, changed: false }]]));
   });
 
+  it('Undo puts the fill back; a field marked never-fill here is left alone next time (#271)', async () => {
+    const plan: PagePlan = {
+      fields: [
+        field('w1', 'First name', { purpose: 'first_name', value: 'Ada', source: 'details', group: 'details', required: true }),
+        field('w2', 'Pronouns', { purpose: 'pronouns', value: 'she/her', source: 'details', group: 'details', required: true }),
+      ],
+      next: null, errors: 0,
+    };
+    const applied: ApplyRequest[] = [];
+    const reverted: unknown[] = [];
+    const { calls } = fakeBackground({ job, info: { hasForm: true }, frames: {
+      ...formPageFrames(plan, (req) => applied.push(req)),
+      revert: (ids?: string[]) => (reverted.push(ids ?? 'all'), (ids ?? ['w1', 'w2']).map((id) => ({ id, ok: true }))),
+    } });
+    render(<App handle={handle('form')} show={show()} />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Autofill$/ }));
+    await finished();
+    // Where each value came from.
+    expect(screen.getAllByTitle('From: Details').length).toBe(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(reverted).toEqual(['all']));
+    expect(await screen.findByText('Put 2 fields back as they were.')).toBeInTheDocument();
+    // Never fill Pronouns here: the next fill leaves it.
+    await userEvent.click(screen.getByRole('button', { name: 'Never fill Pronouns on this site' }));
+    applied.length = 0;
+    await userEvent.click(screen.getByRole('button', { name: /^(Fill again|Autofill)$/ }));
+    await finished();
+    expect(applied.flatMap((r) => r.items.map((i) => i.id))).not.toContain('w2');
+    expect(screen.getByRole('button', { name: 'Fill Pronouns again on this site' })).toBeInTheDocument();
+    expect(screen.getAllByText('never').length).toBeGreaterThan(0);
+    expect(calls.length).toBeGreaterThan(0);
+  });
+
   it('fetches the resume file once, however often Autofill is pressed', async () => {
     const plan: PagePlan = { fields: [field('w1', 'First name', { purpose: 'first_name', value: 'Ada', source: 'details', group: 'details' })], next: null, errors: 0 };
     const { calls } = fakeBackground({ job, info: { hasForm: true }, frames: formPageFrames(plan) });

@@ -145,6 +145,25 @@ export function pressApply(tabId: number): Promise<{ ok: boolean }> {
   return sendTo<{ ok: boolean }>(tabId, 0, { type: 'wera:press-apply' }).catch(() => ({ ok: false }));
 }
 
+/** Undo autofill (#271): each frame puts its fields back; ids carry their frame. */
+export async function revert(tabId: number, ids?: string[]): Promise<{ id: string; ok: boolean; note?: string }[]> {
+  const byFrame = new Map<number, string[] | undefined>();
+  if (ids) {
+    for (const id of ids) {
+      const f = parseField(id);
+      byFrame.set(f.frameId, [...(byFrame.get(f.frameId) ?? []), f.id]);
+    }
+  } else {
+    for (const frameId of await reach(tabId)) byFrame.set(frameId, undefined);
+  }
+  const out: { id: string; ok: boolean; note?: string }[] = [];
+  for (const [frameId, local] of byFrame) {
+    const got = await sendTo<{ id: string; ok: boolean; note?: string }[]>(tabId, frameId, { type: 'wera:revert', ...(local ? { ids: local } : {}) }).catch(() => []);
+    out.push(...(got ?? []).map((r) => ({ ...r, id: frameField(frameId, r.id) })));
+  }
+  return out;
+}
+
 export async function highlight(tabId: number, id: string): Promise<void> {
   const f = parseField(id);
   await sendTo(tabId, f.frameId, { type: 'wera:highlight', id: f.id }).catch(() => {});
@@ -214,4 +233,5 @@ export const run: { [K in keyof FrameOps]: (tabId: number, ...args: FrameOps[K][
   log: logs,
   account,
   accountFrame,
+  revert,
 };

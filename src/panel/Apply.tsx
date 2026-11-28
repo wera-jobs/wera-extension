@@ -3,7 +3,7 @@
 // resume and cover letter Wera uses, and what it filled.
 import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Copy, FileText, Flag, PenLine, RefreshCw, Sparkles, Square, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Copy, FileText, Flag, PenLine, RefreshCw, Sparkles, Square, Zap, Undo2, Ban } from 'lucide-react';
 import type { LetterSteer, WeraApi } from '../shared/api';
 import { PAST_APPLIED } from '../shared/jobs';
 import { frames, rpc } from '../shared/rpc';
@@ -67,6 +67,12 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
         <BigButton className="min-w-0 flex-1" onClick={() => void a.autofill()} busy={a.busy} title="Alt+Shift+F">
           {!a.busy && <Zap className="size-4" />} <span className="truncate">{label}</span>
         </BigButton>
+        {done && !a.busy && filled.length > 0 && (
+          <button type="button" onClick={() => void a.undo()} title="Put every field Wera filled back as it was"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-text hover:bg-surface-2">
+            <Undo2 className="size-3.5" /> Undo
+          </button>
+        )}
         {a.stoppable && (
           <button type="button" onClick={a.stop} title="Stop filling. What is already filled stays."
             className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-text hover:border-bad/50 hover:text-bad">
@@ -74,7 +80,7 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
           </button>
         )}
       </div>
-      {total > 0 && <Completion rows={a.rows} open={done} />}
+      {total > 0 && <Completion rows={a.rows} open={done} onUndo={(id) => void a.undo([id])} onNever={(r, on) => void a.setNever(r, on)} />}
       {a.phase === 'idle' && !a.plan && (
         <p className="text-center text-[11px] text-faint">Fills your details, attaches your resume and drafts the open questions. You review and submit.</p>
       )}
@@ -361,20 +367,36 @@ function stateOf(r: Row): 'done' | 'check' | 'todo' | 'filling' {
   return 'todo';
 }
 
-function CompletionRow({ r }: { r: Row }) {
+/** Where a filled value came from (#271). */
+const SOURCE: Record<string, string> = { details: 'Details', profile: 'Profile', saved: 'Saved', ai: 'AI', resume: 'Resume', letter: 'Letter', you: 'You' };
+
+function CompletionRow({ r, onUndo, onNever }: { r: Row; onUndo: (id: string) => void; onNever: (r: Row, on: boolean) => void }) {
   const st = stateOf(r);
   const value = r.value === RESUME ? 'resume' : r.value === LETTER ? 'cover letter' : r.result || r.value;
+  const from = (st === 'done' || st === 'check') && r.source ? SOURCE[r.source] : undefined;
   return (
-    <li>
-      <button type="button" onClick={() => void frames('highlight', r.id)} title="Show it on the page"
-        className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[11px] hover:bg-surface-2">
+    <li className="group">
+      <div className="flex items-center">
+      <button type="button" onClick={() => void frames('highlight', r.id)} title={r.note ? `${r.note}. Show it on the page.` : 'Show it on the page'}
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[11px] hover:bg-surface-2">
         {st === 'done' ? <CheckCircle2 className="size-3.5 shrink-0 text-good" aria-label="filled" />
           : st === 'check' ? <CheckCircle2 className="size-3.5 shrink-0 text-accent-2" aria-label="filled, check it" />
           : st === 'filling' ? <span className="size-3.5 shrink-0 animate-pulse rounded-full bg-accent/40" aria-label="filling" />
           : <span className="grid size-3.5 shrink-0 place-items-center rounded-full border border-border text-faint" aria-label="not filled">–</span>}
         <span className={clsx('min-w-0 flex-1 truncate', st === 'todo' ? 'text-text' : 'text-muted')}>{rowLabel(r)}</span>
-        {st !== 'todo' && value && <span className="max-w-[45%] truncate text-text">{value}</span>}
+        {st !== 'todo' && value && <span className="max-w-[40%] truncate text-text">{value}</span>}
+        {from && <span className="shrink-0 rounded bg-surface-2 px-1 text-[9px] font-medium text-muted" title={`From: ${from}`}>{from}</span>}
+        {r.never && <span className="shrink-0 rounded bg-surface-2 px-1 text-[9px] font-medium text-faint">never</span>}
       </button>
+      {(st === 'done' || st === 'check') && (
+        <button type="button" aria-label={`Undo ${rowLabel(r)}`} title="Put this field back as it was" onClick={() => onUndo(r.id)}
+          className="ml-0.5 rounded p-1 text-faint opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-text focus:opacity-100"><Undo2 className="size-3" /></button>
+      )}
+      <button type="button" aria-label={r.never ? `Fill ${rowLabel(r)} again on this site` : `Never fill ${rowLabel(r)} on this site`}
+        title={r.never ? 'Let Wera fill this field here again' : 'Never fill this field on this site'} onClick={() => onNever(r, !r.never)}
+        className={clsx('rounded p-1 text-faint hover:text-text focus:opacity-100', r.never ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100')}><Ban className="size-3" /></button>
+      </div>
+      {r.note && (r.never || r.reverted) && <p className="truncate pl-7 text-[10px] text-faint">{r.note}</p>}
     </li>
   );
 }
@@ -384,7 +406,7 @@ function CompletionRow({ r }: { r: Row }) {
  * each required field and (folded) each optional one, with its state.
  * A row shows its field on the page.
  */
-function Completion({ rows, open: start }: { rows: Row[]; open: boolean }) {
+function Completion({ rows, open: start, onUndo, onNever }: { rows: Row[]; open: boolean; onUndo: (id: string) => void; onNever: (r: Row, on: boolean) => void }) {
   const [open, setOpen] = useState(start);
   const [opened, setOpened] = useState(start);
   if (start && !opened) {
@@ -412,7 +434,7 @@ function Completion({ rows, open: start }: { rows: Row[]; open: boolean }) {
           {required.length > 0 && (
             <section aria-label="Required fields">
               <h4 className="px-1.5 text-[10px] font-semibold tracking-wide text-faint uppercase">Required ({doneOf(required)}/{required.length})</h4>
-              <ul>{required.map((r) => <CompletionRow key={r.id} r={r} />)}</ul>
+              <ul>{required.map((r) => <CompletionRow key={r.id} r={r} onUndo={onUndo} onNever={onNever} />)}</ul>
             </section>
           )}
           {optional.length > 0 && (
@@ -420,7 +442,7 @@ function Completion({ rows, open: start }: { rows: Row[]; open: boolean }) {
               <button type="button" onClick={() => setShowOptional((v) => !v)} className="flex w-full items-center gap-1 px-1.5 text-[10px] font-semibold tracking-wide text-faint uppercase hover:text-text">
                 Optional ({doneOf(optional)}/{optional.length}) <ChevronDown className={clsx('size-3 transition-transform', showOptional && 'rotate-180')} />
               </button>
-              {showOptional && <ul>{optional.map((r) => <CompletionRow key={r.id} r={r} />)}</ul>}
+              {showOptional && <ul>{optional.map((r) => <CompletionRow key={r.id} r={r} onUndo={onUndo} onNever={onNever} />)}</ul>}
             </section>
           )}
         </div>

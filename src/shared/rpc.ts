@@ -16,6 +16,8 @@ export interface FrameOps {
   next: { args: [nextId: string]; result: { ok: boolean; label?: string; final?: boolean } };
   'press-apply': { args: []; result: { ok: boolean } };
   highlight: { args: [id: string]; result: void };
+  /** Undo autofill (#271): put fields back as they were before Wera filled them; all of them without ids. */
+  revert: { args: [ids?: string[]]; result: { id: string; ok: boolean; note?: string }[] };
   /** Ends the fill under way in every frame (the user pressed Stop). */
   stop: { args: []; result: void };
   options: { args: [ids: string[]]; result: Record<string, string[]> };

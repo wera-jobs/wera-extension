@@ -21,6 +21,16 @@ export interface Row extends FieldPlan {
   asked?: string;
   /** Wera has a value but the person decides each time (salary): offered with one click, never entered by itself. */
   confirm?: boolean;
+  /** The person told Wera never to fill this field on this site (#271). */
+  never?: boolean;
+  /** Undo put it back as it was before Wera filled it (#271). */
+  reverted?: boolean;
+}
+
+/** Rows the person told Wera never to fill here: left alone, and said so (#271). */
+export function withNever(rows: Row[], keys: Set<string>, keyOf: (r: Row) => string): Row[] {
+  if (!keys.size) return rows;
+  return rows.map((r) => (keys.has(keyOf(r)) ? { ...r, checked: false, never: true, note: 'you told Wera never to fill this here' } : r));
 }
 
 /** A salary question: the person's call on every application, whatever Wera knows. */
