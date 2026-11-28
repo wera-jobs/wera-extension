@@ -264,6 +264,19 @@ describe('the Wera panel', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Read differently' })).toBeNull());
   });
 
+  it('shows what rules the person out at the top, before any filling, on an unsaved posting (#273)', async () => {
+    fakeBackground({
+      job: null,
+      info: { text: 'Senior Data Engineer. We are unable to sponsor employment visas for this role. This position is fully on-site in Austin.' },
+      api: { applicant: () => ({ applicant: { first_name: 'Ada', needs_sponsorship: 'yes', work_preference: 'remote' }, saved: true, sources: {}, experience: [], education: [], skills: [] }) },
+    });
+    render(<App handle={handle('posting')} show={show()} />);
+    const banner = await screen.findByRole('region', { name: 'Before you apply' });
+    expect(banner).toHaveTextContent("It doesn't sponsor visas, and you need sponsorship.");
+    expect(banner).toHaveTextContent('We are unable to sponsor employment visas for this role.');
+    expect(banner).toHaveTextContent('It is on-site, and you want remote work.');
+  });
+
   it('fetches the resume file once, however often Autofill is pressed', async () => {
     const plan: PagePlan = { fields: [field('w1', 'First name', { purpose: 'first_name', value: 'Ada', source: 'details', group: 'details' })], next: null, errors: 0 };
     const { calls } = fakeBackground({ job, info: { hasForm: true }, frames: formPageFrames(plan) });
