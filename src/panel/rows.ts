@@ -6,6 +6,7 @@ import { SELF_ID } from '../shared/selfId';
 import type { FieldPlan, FillStatus, PagePlan } from '../shared/types';
 
 export { LETTER, RESUME } from '../shared/markers';
+import { LETTER as LETTER_MARK, RESUME as RESUME_MARK } from '../shared/markers';
 
 /** One field as the panel tracks it: the plan, what Wera will enter, and how filling went. */
 export interface Row extends FieldPlan {
@@ -209,3 +210,60 @@ export async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>
 }
 
 export const chunk = <T,>(list: T[], size: number) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, i * size + size));
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/** The year and month a date names, whatever its format (2021-01, 01/2021, Jan 2021, 2021). */
+function monthOf(s: string): { year: number; month: number } | null {
+  const year = /\b(19|20)\d{2}\b/.exec(s)?.[0];
+  if (!year) return null;
+  const named = MONTHS.findIndex((m) => new RegExp(`\\b${m}`, 'i').test(s));
+  const rest = s.replace(year, ' ');
+  const num = /\b(0?[1-9]|1[0-2])\b/.exec(rest)?.[1];
+  return { year: Number(year), month: named >= 0 ? named + 1 : num ? Number(num) : 0 };
+}
+
+const STOP = new Set(['the', 'of', 'and', 'at', 'in', 'a', 'an', '&']);
+const words = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9+#]+/g, ' ').trim().split(' ').filter((w) => w && !STOP.has(w));
+
+/**
+ * Whether what the page shows says the same as Wera's value (#272): formatting, punctuation, case,
+ * word order and abbreviations ("Univ." for "University") don't count; extra or different words do
+ * (a company jammed into a job title, a date shifted, a school misread).
+ */
+export function sameValue(shown: string, wera: string, purpose: string | null = null): boolean {
+  const digits = (s: string) => s.replace(/\D/g, '');
+  if (purpose === 'phone') {
+    const a = digits(shown);
+    const b = digits(wera);
+    if (a && b) return a.endsWith(b) || b.endsWith(a);
+  }
+  if (/date|start|end|year|_from|_to/.test(purpose ?? '')) {
+    const a = monthOf(shown);
+    const b = monthOf(wera);
+    if (a && b) return a.year === b.year && (!a.month || !b.month || a.month === b.month);
+  }
+  const a = words(shown);
+  const b = words(wera);
+  if (a.join(' ') === b.join(' ')) return true;
+  if (a.length !== b.length) return false;
+  const left = [...b];
+  for (const w of a) {
+    const i = left.findIndex((x) => x === w || (w.length >= 3 && x.startsWith(w)) || (x.length >= 3 && w.startsWith(x)));
+    if (i < 0) return false;
+    left.splice(i, 1);
+  }
+  return true;
+}
+
+/**
+ * Fields the site filled itself (usually from reading the resume) differently from what Wera knows
+ * for sure: Wera left them alone because they weren't empty (#272).
+ */
+export function parsedDifferently(rows: Row[]): Row[] {
+  return rows.filter((r) => (r.kind === 'text' || r.kind === 'textarea')
+    && r.value !== '' && r.current !== '' && r.status === undefined && !r.drafted && !r.never && !r.trap
+    && (r.source === 'details' || r.source === 'profile' || r.source === 'resume' || r.entry != null)
+    && r.value !== RESUME_MARK && r.value !== LETTER_MARK
+    && !sameValue(r.current, r.value, r.purpose ?? null));
+}

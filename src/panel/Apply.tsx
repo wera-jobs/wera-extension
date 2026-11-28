@@ -10,7 +10,7 @@ import { frames, rpc } from '../shared/rpc';
 import { diagnostics, reportPage, REPORT_DETAILS_MAX } from './diagnostics';
 import { describeError } from '../shared/errors';
 import type { PanelProps } from './Panel';
-import { isGuess, rowLabel } from './rows';
+import { isGuess, rowLabel, parsedDifferently } from './rows';
 import { BigButton, Button, Notice } from './ui';
 import { LETTER, RESUME, needsYou, useAutofill, type Row } from './useAutofill';
 import type { PanelPageState } from './usePanelPage';
@@ -80,6 +80,7 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
           </button>
         )}
       </div>
+      <ParseDiff rows={a.rows} onFix={(list) => void Promise.all(list.map((r) => a.fillOne(r, r.value)))} />
       {total > 0 && <Completion rows={a.rows} open={done} onUndo={(id) => void a.undo([id])} onNever={(r, on) => void a.setNever(r, on)} />}
       {a.phase === 'idle' && !a.plan && (
         <p className="text-center text-[11px] text-faint">Fills your details, attaches your resume and drafts the open questions. You review and submit.</p>
@@ -519,5 +520,38 @@ function AccountHelp({ api }: { api: WeraApi }) {
       ) : choose}
       {done && <p className="text-muted">{done}</p>}
     </div>
+  );
+}
+
+/**
+ * The site read the resume itself and filled some fields differently from what Wera knows (#272):
+ * the two side by side, with Fix (Wera's) or Keep (the site's) for each, and Fix all.
+ */
+function ParseDiff({ rows, onFix }: { rows: Row[]; onFix: (rows: Row[]) => void }) {
+  const [kept, setKept] = useState<Set<string>>(new Set());
+  const list = parsedDifferently(rows).filter((r) => !kept.has(r.id));
+  if (!list.length) return null;
+  return (
+    <section aria-label="Read differently" className="space-y-2 rounded-card border border-warn/40 bg-warn/5 px-3 py-2.5 text-xs">
+      <div className="flex items-center gap-2">
+        <p className="flex-1 font-medium">The site read your resume differently in {list.length} field{list.length === 1 ? '' : 's'}</p>
+        <Button className="px-2 py-1" onClick={() => onFix(list)}>Fix all from Wera</Button>
+      </div>
+      <ul className="space-y-1.5">
+        {list.map((r) => (
+          <li key={r.id} className="space-y-0.5">
+            <p className="text-[11px] text-muted">{rowLabel(r)}</p>
+            <div className="grid grid-cols-[auto_1fr] gap-x-2 text-[11px]">
+              <span className="text-faint">Site</span><span className="truncate text-bad line-through decoration-bad/40" title={r.current}>{r.current}</span>
+              <span className="text-faint">Wera</span><span className="truncate text-text" title={r.value}>{r.value}</span>
+            </div>
+            <div className="flex gap-3 text-[11px]">
+              <button type="button" className="font-medium text-accent hover:underline" onClick={() => onFix([r])} aria-label={`Fix ${rowLabel(r)} from Wera`}>Fix</button>
+              <button type="button" className="text-muted hover:text-text" onClick={() => setKept((k) => new Set(k).add(r.id))} aria-label={`Keep the site's ${rowLabel(r)}`}>Keep</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

@@ -242,6 +242,28 @@ describe('the Wera panel', () => {
     expect(calls.length).toBeGreaterThan(0);
   });
 
+  it('shows fields the site read from the resume differently, and fixes them from Wera (#272)', async () => {
+    const plan: PagePlan = {
+      fields: [
+        field('t1', 'Job Title', { purpose: 'exp_title', value: 'Data Analyst', current: 'Data Analyst Globex Corporation', source: 'resume', group: 'details', entry: 0 }),
+        field('t2', 'Company', { purpose: 'exp_company', value: 'Globex', current: 'Globex', source: 'resume', group: 'details', entry: 0 }),
+      ],
+      next: null, errors: 0,
+    };
+    const applied: ApplyRequest[] = [];
+    fakeBackground({ job, info: { hasForm: true }, frames: formPageFrames(plan, (req) => applied.push(req)) });
+    render(<App handle={handle('form')} show={show()} />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Autofill$/ }));
+    await finished();
+    const card = await screen.findByRole('region', { name: 'Read differently' });
+    expect(card).toHaveTextContent('differently in 1 field');
+    expect(card).toHaveTextContent('Data Analyst Globex Corporation');
+    applied.length = 0;
+    await userEvent.click(within(card).getByRole('button', { name: 'Fix all from Wera' }));
+    await waitFor(() => expect(applied.flatMap((r) => r.items)).toEqual([expect.objectContaining({ id: 't1', value: 'Data Analyst' })]));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Read differently' })).toBeNull());
+  });
+
   it('fetches the resume file once, however often Autofill is pressed', async () => {
     const plan: PagePlan = { fields: [field('w1', 'First name', { purpose: 'first_name', value: 'Ada', source: 'details', group: 'details' })], next: null, errors: 0 };
     const { calls } = fakeBackground({ job, info: { hasForm: true }, frames: formPageFrames(plan) });
