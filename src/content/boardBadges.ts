@@ -141,6 +141,9 @@ export function renderBadge(card: BoardCard, res: BadgeResult): void {
   if (res.closed) badge.append(chip(doc, 'Closed', '#f3f4f6', '#6b7280', 'This posting has come down'));
   if (res.sponsors) badge.append(chip(doc, 'Sponsors visas', '#e0f2fe', '#075985', 'The posting offers visa sponsorship'));
   if (res.early) badge.append(chip(doc, 'Early', '#dcfce7', '#166534', 'Posted in the last three days'));
+  // Applying again (#274): a role already applied to under another address, or other applications here.
+  if (res.repost) badge.append(chip(doc, 'Applied (repost)', '#ede9fe', '#5b21b6', 'You applied to this role at this company in the last six months, under another address'));
+  else if (res.companyApplied) badge.append(chip(doc, `Applied ×${res.companyApplied} here`, '#f3f4f6', '#374151', `Your applications at this company in the last six months: ${res.companyApplied}`));
   // Not on the tracker yet: one click saves it, with its fit score to follow.
   if (!res.status && card.title && card.company) {
     const save = doc.createElement('button');

@@ -8,7 +8,7 @@ import { markApplying, passApplying } from '../shared/flow';
 import { isJobRequest } from '../shared/jobs';
 import { log } from '../shared/log';
 import { isPanelRequest } from '../shared/rpc';
-import { addToQueue, passQueueTab } from '../shared/queue';
+import { handleSession, isSessionRequest } from '../shared/session';
 import { cleanRules, RULES_EVERY_MS, RULES_KEY } from '../shared/remoteRules';
 import { DEFAULT_SERVER, forgetTab, loadSession, passTabJob, pendingServer } from '../shared/storage';
 import { acceptDashboardKey } from './connect';
@@ -17,7 +17,8 @@ import { clearBadgeCache, handleJobRequest } from './jobs';
 import { clearProfileCache } from '../shared/profileCache';
 import { frameField } from './frames';
 import { ensurePanel, handlePanel } from './panel';
-import { pumpQueue, queueTabClosed, watchQueue } from './queue';
+import { addToQueue, handleQueueOp, passQueueTab, pumpQueue, queueTabClosed, watchQueue } from './queue';
+import { loadQueue, type QueueOp } from '../shared/queue';
 
 chrome.runtime.onInstalled.addListener(() => {
   // An update keeps the old menu: recreating it with the same id would fail.
@@ -42,8 +43,11 @@ async function refreshRules(force = false): Promise<void> {
   const kept = got[RULES_KEY] as { at?: number } | undefined;
   if (!force && kept?.at && Date.now() - kept.at < RULES_EVERY_MS) return;
   const s = await loadSession().catch(() => null);
+  const server = s?.server ?? DEFAULT_SERVER;
+  // Rules come only from the user's own Wera, over https (or a server on this machine) (#267).
+  if (!/^https:\/\//.test(server) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(server)) return;
   try {
-    const res = await fetch(`${s?.server ?? DEFAULT_SERVER}/api/ext/rules`, { credentials: 'omit' });
+    const res = await fetch(`${server}/api/ext/rules`, { credentials: 'omit' });
     if (!res.ok) return;
     const rules = cleanRules(await res.json());
     if (rules) await chrome.storage.local.set({ [RULES_KEY]: { at: Date.now(), rules } });
@@ -57,6 +61,20 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 watchQueue();
 void pumpQueue();
+
+// Session storage for content scripts that can't reach it themselves (Firefox: #266).
+chrome.runtime.onMessage.addListener((msg: unknown, sender, reply) => {
+  if (!isSessionRequest(msg) || sender.id !== chrome.runtime.id) return false;
+  void handleSession(msg).then(reply);
+  return true;
+});
+
+// Queue changes from panels and pages, one at a time in the background (#270). The sender's tab is the one reported on.
+chrome.runtime.onMessage.addListener((msg: { type?: string } & Partial<QueueOp>, sender, reply) => {
+  if (msg?.type !== 'wera:queue' || sender.id !== chrome.runtime.id) return false;
+  void handleQueueOp(msg as QueueOp, sender.tab?.id ?? null).then(reply, () => reply(null));
+  return true;
+});
 
 // The queue's Review button: bring that application's tab forward.
 chrome.runtime.onMessage.addListener((msg: { type?: string; tabId?: unknown }, sender) => {
@@ -108,7 +126,20 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === 'toggle-panel') void toggle(tab);
   if (command === 'fill-form') void toggle(tab, true);
+  // Keyboard-first (#276): the next field that needs the person, the next queued application that's ready.
+  if (command === 'next-needs' && tab?.id != null) void chrome.tabs.sendMessage(tab.id, { type: 'wera:panel-step' }, { frameId: 0 }).catch(() => {});
+  if (command === 'next-queued') void focusNextQueued(tab?.id ?? null);
 });
+
+/** Brings forward the next queued application that is ready or needs the person, after the current tab's. */
+async function focusNextQueued(current: number | null): Promise<void> {
+  const items = (await loadQueue()).filter((i) => (i.status === 'ready' || i.status === 'needs') && i.tabId != null);
+  if (!items.length) return;
+  const at = items.findIndex((i) => i.tabId === current);
+  const next = items[(at + 1) % items.length]!;
+  const t = await chrome.tabs.update(next.tabId, { active: true }).catch(() => null);
+  if (t?.windowId != null) await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+}
 
 chrome.runtime.onMessage.addListener((msg: unknown, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.tab?.id == null) return false;

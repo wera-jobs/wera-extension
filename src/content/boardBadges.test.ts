@@ -89,4 +89,13 @@ describe('what a card shows besides its score', () => {
     expect(sent[0]).toMatchObject({ type: 'wera:job-board-queue', item: { url: 'https://acme.example/c2', applyUrl: 'https://boards.greenhouse.io/acme/jobs/7' } });
     vi.unstubAllGlobals();
   });
+
+  it('marks a repost of a role applied to lately, and other applications at the company (#274)', () => {
+    document.body.innerHTML = '<ul><li id="r1"></li><li id="r2"></li></ul>';
+    const card = (id: string) => ({ key: id, url: `https://acme.example/${id}`, title: 'Data Analyst', company: 'Acme', text: '', el: document.getElementById(id)! });
+    renderBadge(card('r1'), { key: 'r1', score: null, source: null, repost: true, companyApplied: 2 });
+    renderBadge(card('r2'), { key: 'r2', score: null, source: null, companyApplied: 3 });
+    expect(document.getElementById('r1')!.textContent).toContain('Applied (repost)');
+    expect(document.getElementById('r2')!.textContent).toContain('Applied ×3 here');
+  });
 });

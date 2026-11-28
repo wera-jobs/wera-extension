@@ -7,6 +7,7 @@ import { VETERAN_NO, VETERAN_PROTECTED, VETERAN_UNPROTECTED, veteranStatus } fro
 import type { ApplicantView, WeraApi } from '../shared/api';
 import type { Applicant, ApplicantKey } from '../shared/types';
 import { describeError } from '../shared/errors';
+import { clearProfileCache } from '../shared/profileCache';
 import { Notice } from './ui';
 
 // The details in the order a form asks for them, with the label people know.
@@ -73,7 +74,8 @@ export function DetailsView({ api, onClose }: { api: WeraApi; onClose: () => voi
   const forget = (x: SavedAnswer) => {
     if (x.id == null) return;
     setAnswers((list) => list.filter((y) => y !== x));
-    api.deleteAnswer(x.id).catch((e: unknown) => {
+    // The next Autofill reads the answers fresh, without this one (#269).
+    api.deleteAnswer(x.id).then(() => clearProfileCache(), (e: unknown) => {
       setAnswers((list) => [x, ...list]);
       setError(describeError(e, "Couldn't forget that answer"));
     });
@@ -94,6 +96,8 @@ export function DetailsView({ api, onClose }: { api: WeraApi; onClose: () => voi
     setError('');
     try {
       const r = await api.saveApplicant({ ...(me.applicant), ...draft });
+      // The next Autofill fills the details as just saved (#269).
+      await clearProfileCache();
       setMe({ ...me, applicant: r.applicant });
       setEditing(false);
       setDraft({});

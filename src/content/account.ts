@@ -12,6 +12,12 @@ function pageOf(doc: Document, passwords: number): 'create' | 'sign-in' | null {
   return null;
 }
 
+/** Whether this frame shows a job site's account form, and its host (never the password: #265). */
+export function accountPage(doc: Document): { page: 'create' | 'sign-in' | null; host: string } {
+  const boxes = [...doc.querySelectorAll<HTMLInputElement>('input[type="password"]')].filter((b) => !isHidden(b) && !b.disabled);
+  return { page: pageOf(doc, boxes.length), host: doc.location?.hostname ?? '' };
+}
+
 export function fillAccount(doc: Document, email: string, password: string): { filled: number; page: 'create' | 'sign-in' | null } {
   const boxes = [...doc.querySelectorAll<HTMLInputElement>('input[type="password"]')].filter((b) => !isHidden(b) && !b.disabled);
   const page = pageOf(doc, boxes.length);

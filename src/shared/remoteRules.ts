@@ -34,9 +34,26 @@ export interface RemoteRules {
 
 const compiled = new Map<string, RegExp | null>();
 
-/** A pattern from the rules as a RegExp (compiled once), or null when it is too long or not one. */
+/**
+ * Constructs that can make a pattern run for ages on a long label (#267): a quantified group that
+ * itself holds a quantifier ("(a+)+", "(\\w*)*", "(x{2,})+"), an alternation under a quantifier
+ * whose branches can overlap, backreferences and lookbehinds. Site rules never need them.
+ */
+const UNSAFE = [
+  /\((?:[^()\\]|\\.)*[+*}](?:[^()\\]|\\.)*\)\s*[+*{]/,
+  /\((?:[^()\\]|\\.)*\|(?:[^()\\]|\\.)*\)\s*[+*{]/,
+  /\\[1-9]|\\k</,
+  /\(\?<[=!]/,
+];
+
+/** Whether a pattern from the server is safe to run on page text. */
+export function safePattern(src: string): boolean {
+  return !UNSAFE.some((re) => re.test(src));
+}
+
+/** A pattern from the rules as a RegExp (compiled once), or null when it is too long, unsafe or not one. */
 export function pattern(src: unknown): RegExp | null {
-  if (typeof src !== 'string' || !src || src.length > 200) return null;
+  if (typeof src !== 'string' || !src || src.length > 200 || !safePattern(src)) return null;
   if (compiled.has(src)) return compiled.get(src)!;
   let re: RegExp | null;
   try {
@@ -49,7 +66,7 @@ export function pattern(src: unknown): RegExp | null {
 }
 
 /** Features the remote rules turn off everywhere (a misbehaving one). */
-export function switchedOff<T extends Record<string, unknown>>(settings: T, rules: RemoteRules | null): T {
+export function switchedOff<T extends object>(settings: T, rules: RemoteRules | null): T {
   const off = Object.entries(rules?.switches ?? {}).filter(([, v]) => v === false).map(([k]) => k);
   return off.length ? { ...settings, ...Object.fromEntries(off.filter((k) => k in settings).map((k) => [k, false])) } : settings;
 }
