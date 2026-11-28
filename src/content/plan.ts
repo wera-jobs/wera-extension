@@ -480,6 +480,20 @@ export function applyItems(root: ParentNode, items: FillItem[], opts: ApplyOptio
   return next;
 }
 
+/**
+ * Runs other work that opens dropdowns (reading a list's choices: #268) in the same per-frame line
+ * as fills, so the two never fight over focus, open portals or Escape. It counts as applying, so
+ * the page watcher ignores the change events it causes.
+ */
+export function inFillQueue<T>(work: () => Promise<T>): Promise<T> {
+  applyingNow++;
+  const next = queue.then(work).finally(() => {
+    applyingNow--;
+  });
+  queue = next.catch(() => {});
+  return next;
+}
+
 async function applyNow(root: ParentNode, items: FillItem[], opts: ApplyOptions, run: number): Promise<FillResult[]> {
   const fields = new Map(collectFields(root).map((f) => [f.id, f]));
   const doc = (root as Node).nodeType === 9 ? (root as Document) : (root as Node).ownerDocument;

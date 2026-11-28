@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyItems, isApplying, planForm, stopFilling } from './plan';
+import { applyItems, isApplying, planForm, stopFilling, inFillQueue } from './plan';
 
 const form = () => {
   document.body.innerHTML = `<form><label for="a">First name</label><input id="a"><label for="b">Last name</label><input id="b">
@@ -33,5 +33,18 @@ describe('fills in one frame', () => {
     const three = await applyItems(document, [{ id: c!, value: 'Austin' }]);
     expect(three[0]!.status).toBe('filled');
     expect((document.querySelector('#c') as HTMLInputElement).value).toBe('Austin');
+  });
+
+  it("reading a list's choices waits for the fill in this frame, and the next fill waits for it (#268)", async () => {
+    const order: string[] = [];
+    let release!: () => void;
+    const fill = inFillQueue(() => new Promise<void>((r) => { order.push('fill starts'); release = () => { order.push('fill ends'); r(); }; }));
+    const peek = inFillQueue(async () => { order.push('peek'); return 1; });
+    const after = inFillQueue(async () => { order.push('next fill'); });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(order).toEqual(['fill starts']);
+    release();
+    await Promise.all([fill, peek, after]);
+    expect(order).toEqual(['fill starts', 'fill ends', 'peek', 'next fill']);
   });
 });

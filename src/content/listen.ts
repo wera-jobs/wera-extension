@@ -14,7 +14,7 @@ import { findApply, hasPreFormGate, ownApplicationForm, pageDocument, pageKind }
 import { siteFor } from './sites';
 import { pressNext } from './next';
 import { accountPage, fillAccount } from './account';
-import { addEntries, applyItems, highlight, planForm, snapshot, stopFilling } from './plan';
+import { addEntries, applyItems, highlight, planForm, snapshot, stopFilling, inFillQueue } from './plan';
 import { mainText } from './text';
 import { bodyText, looksSubmitted, watchPage } from './watch';
 
@@ -103,7 +103,8 @@ export function listen() {
         return true; // async reply
       case 'wera:options': {
         const fields = msg.ids.map((id) => collectFields(document).find((f) => f.id === id)).filter((f) => f != null);
-        peekOptions(fields).then(reply, () => reply({}));
+        // In line with this frame's fills: reading a list opens and closes it (#268).
+        inFillQueue(() => peekOptions(fields)).then(reply, () => reply({}));
         return true; // async reply
       }
       case 'wera:log':
