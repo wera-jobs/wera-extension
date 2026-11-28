@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.23.0](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.22.0...wera-extension-v0.23.0) (2026-11-28)
+
+
+### Features
+
+* keyboard-first: step through Needs you, quick insert anywhere, next queued ([8636f8f](https://github.com/wera-jobs/wera-extension/commit/8636f8faad936d32c7b71fb2139c38ca5e567717)), closes [#276](https://github.com/wera-jobs/wera-extension/issues/276)
+* **panel:** catch what the site misread from the resume, and fix it in a click ([ed44477](https://github.com/wera-jobs/wera-extension/commit/ed4447790814147b7ea097585dcb7ce29fc8ca7b)), closes [#272](https://github.com/wera-jobs/wera-extension/issues/272)
+* **panel:** dealbreakers at the top, before any filling ([58c3538](https://github.com/wera-jobs/wera-extension/commit/58c35387ec6e1513e222f3334ae9cdbe03f5b107)), closes [#273](https://github.com/wera-jobs/wera-extension/issues/273)
+* **panel:** undo autofill, where each value came from, and never fill here ([b54a3e5](https://github.com/wera-jobs/wera-extension/commit/b54a3e5ee1500b37c6b4d1a7bdab7062ad5d8977)), closes [#271](https://github.com/wera-jobs/wera-extension/issues/271)
+* **panel:** what tailoring changed, and the pages before they're attached ([5da260e](https://github.com/wera-jobs/wera-extension/commit/5da260e9784d9a11ff4c1d92abdcbed355271839)), closes [#275](https://github.com/wera-jobs/wera-extension/issues/275)
+* warn before applying again to a repost, or soon after at the same company ([fb72b74](https://github.com/wera-jobs/wera-extension/commit/fb72b7432cb6912a5988d8576922c67e217367e2)), closes [#274](https://github.com/wera-jobs/wera-extension/issues/274)
+
+
+### Bug Fixes
+
+* **autofill:** read a list's choices in line with this frame's fills ([5aab8c2](https://github.com/wera-jobs/wera-extension/commit/5aab8c2ea8ad9403dc4618883fb97436b2808f7b)), closes [#268](https://github.com/wera-jobs/wera-extension/issues/268)
+* clearing the profile cache never throws ([e241d6b](https://github.com/wera-jobs/wera-extension/commit/e241d6b0ea2e3b7e84b147e5653be1685a25fa00)), closes [#266](https://github.com/wera-jobs/wera-extension/issues/266)
+* **details:** edits and forgotten answers reach the very next Autofill ([a055a8c](https://github.com/wera-jobs/wera-extension/commit/a055a8ca85fba656392324d42bad119f4f153d34)), closes [#269](https://github.com/wera-jobs/wera-extension/issues/269)
+* **firefox:** session storage, the last tab, and a frame's site ([ed25cbf](https://github.com/wera-jobs/wera-extension/commit/ed25cbf6849ef825c6dd822ef7120b1d8f42c59f)), closes [#266](https://github.com/wera-jobs/wera-extension/issues/266)
+* **queue:** fill in background tabs, one change at a time, and hear every submit ([e6e4c31](https://github.com/wera-jobs/wera-extension/commit/e6e4c3121b54fa94d67e5440bde4e4ae2b45d994))
+* **queue:** pick up items lined up any other way, without a write loop ([15e57c6](https://github.com/wera-jobs/wera-extension/commit/15e57c65fdb9fe4c5af2f481e5710dbfffe0cd49)), closes [#270](https://github.com/wera-jobs/wera-extension/issues/270)
+* **rules:** safe patterns, switches that never stick, and the badges switch ([acb85f0](https://github.com/wera-jobs/wera-extension/commit/acb85f00fe338f958d8f40d72ef3bc2bd3a71369)), closes [#267](https://github.com/wera-jobs/wera-extension/issues/267)
+* the second Nov 28 batch: safer passwords, a queue that fills, undo and a keyboard flow ([94f76ec](https://github.com/wera-jobs/wera-extension/commit/94f76ec656662e70d805ead18f7f23906bf47d81))
+* **vault:** a password per job site, sent only to that site's account form ([0effca9](https://github.com/wera-jobs/wera-extension/commit/0effca99b0fcf3825a4c05651d3a88777fe4de23)), closes [#265](https://github.com/wera-jobs/wera-extension/issues/265)
+
 ## [0.22.0](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.21.0...wera-extension-v0.22.0) (2026-11-28)
 
 
