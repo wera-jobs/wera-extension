@@ -8,7 +8,7 @@ import type { ApplicationStatus, JobH1B, JobKeywords, ResumeSummary, WeraApi, We
 import type { JobDraft } from '../shared/types';
 import { describeError } from '../shared/errors';
 import { applyingSince, markApplying } from '../shared/flow';
-import { queuedTab } from '../shared/queue';
+import { queuedHere } from '../shared/queue';
 import { prettyReason } from '../shared/jobs';
 import { log } from '../shared/log';
 import { frames, rpc } from '../shared/rpc';
@@ -254,7 +254,7 @@ export function Posting({ api, page, tabId, onUseForm }: { api: WeraApi; page: P
   useEffect(() => {
     if (queuedApply.current || tabId == null || !canApply || page.loading) return;
     queuedApply.current = true;
-    void queuedTab(tabId).then((q) => (q ? applyNow.current?.() : undefined)).catch(() => {});
+    void queuedHere().then((q) => (q ? applyNow.current?.() : undefined)).catch(() => {});
   }, [tabId, canApply, page.loading]);
   // Only the first read shows a placeholder: a re-read (the page moved on) keeps the buttons where they are.
   if (page.loading && !page.info) return <Skeleton className="h-11" />;

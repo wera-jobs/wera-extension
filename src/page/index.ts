@@ -34,6 +34,8 @@ export interface PageHandle {
   canApply: boolean;
   /** Called with the page's kind whenever it changes (a single-page job board moved on). */
   subscribe: (fn: (h: PageHandle) => void) => () => void;
+  /** When the person pressed the form's Submit (a full-page submit can unload the panel before any confirmation). */
+  sentAt?: number;
 }
 
 declare global {
@@ -94,6 +96,14 @@ export function watchForJobs(doc: Document, delay = 1200): () => void {
   if (doc.defaultView) doc.defaultView.__weraPage = handle;
   let timer = 0;
   let first = true;
+  // A hidden tab waits until it is shown, unless the application queue opened it there to fill (#263).
+  let queued = false;
+  if (doc.hidden) {
+    void sendSafe<boolean>({ type: 'wera:queue', op: 'mine' }).then((q) => {
+      queued = q === true;
+      if (queued) schedule();
+    });
+  }
   let shownFor = '';
   let sawForm = false;
   let submittedFor = '';
@@ -133,7 +143,7 @@ export function watchForJobs(doc: Document, delay = 1200): () => void {
 
   const check = async () => {
     timer = 0;
-    if (doc.hidden) return;
+    if (doc.hidden && !queued) return;
     const kind = pageKind(doc);
     idle = kind ? 0 : idle + 1;
     if (kind === 'form') sawForm = true;
@@ -189,7 +199,10 @@ export function watchForJobs(doc: Document, delay = 1200): () => void {
     if (!b || !sawForm) return;
     const text = (b instanceof HTMLInputElement ? b.value : b.textContent ?? '').replace(/\s+/g, ' ').trim();
     if (!MOVES_ON.test(text)) return;
-    if (SENDS.test(text)) void ask({ type: 'wera:job-sending' });
+    if (SENDS.test(text)) {
+      handle.sentAt = Date.now();
+      void ask({ type: 'wera:job-sending' });
+    }
     else void ask({ type: 'wera:job-continuing' });
     // Read now: the page may be gone a moment later.
     const snap = snapshot(doc);
@@ -199,7 +212,9 @@ export function watchForJobs(doc: Document, delay = 1200): () => void {
   };
   // Sent with Enter in a field: the form's own submit.
   const onSubmit = () => {
-    if (sawForm) void ask({ type: 'wera:job-sending' });
+    if (!sawForm) return;
+    handle.sentAt = Date.now();
+    void ask({ type: 'wera:job-sending' });
   };
   // The ATS's own submit request succeeded (2xx), reported by submitWatch in the main world.
   const onSubmitRequest = () => {
@@ -234,12 +249,12 @@ export function watchForJobs(doc: Document, delay = 1200): () => void {
 
 if (typeof window !== 'undefined' && !window.__weraPage && typeof chrome !== 'undefined' && chrome.runtime?.id) {
   // The site rules fetched from Wera (#143), kept fresh while the page is open.
-  void loadRemoteRules();
   chrome.storage.onChanged?.addListener((changes, area) => {
     if (area === 'local' && changes[RULES_KEY]) void loadRemoteRules();
   });
   listen();
-  watchForJobs(document);
+  // The first look waits for the kept rules (a storage read): a form is never read without the server's site fixes.
+  void loadRemoteRules().finally(() => watchForJobs(document));
   startAssist(document);
   if (window === window.top && isJobSearchUrl(location.href)) watchBoardBadges(document);
 }

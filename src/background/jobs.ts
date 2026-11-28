@@ -1,7 +1,7 @@
 // The background's side of the job page: it looks the page's job up in
 // Wera, learns details from forms, and marks a job applied when the site confirms
 // the application. Signed-in calls happen here, never in the page.
-import { addToQueue } from '../shared/queue';
+import { addToQueue, queueSubmitted } from './queue';
 import { WeraApi, type WeraJob } from '../shared/api';
 import { notifyDashboard, sameRole, tabHandoff } from '../shared/bridge';
 import { answerKey } from '../shared/answers';
@@ -109,6 +109,8 @@ export async function handleJobRequest(msg: JobRequest, tabId: number, tabUrl: s
     }
     case 'wera:job-submitted': {
       const reply: SubmitReply = api ? await submitted(api, tabId, msg.url, tabUrl) : { state: 'off' };
+      // A queued application the person submitted: the queue says so, panel or no panel (#264).
+      if (reply.state !== 'off') void queueSubmitted(tabId).catch(() => {});
       // A form embedded from its ATS confirmed: the panel (top frame) says so.
       if (frameId !== 0 && reply.state !== 'off') {
         void chrome.tabs.sendMessage(tabId, { type: 'wera:job-confirmed', reply } satisfies JobConfirmed, { frameId: 0 }).catch(() => {});

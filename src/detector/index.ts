@@ -54,6 +54,8 @@ export function startDetector(doc: Document, delay = 800): () => void {
   let idle = 0;
   let lastHref = doc.location.href;
   let woke = false;
+  // A hidden tab waits until it is shown, unless the application queue opened it there to fill (#263).
+  let queued = false;
 
   const stop = () => {
     obs.disconnect();
@@ -63,7 +65,7 @@ export function startDetector(doc: Document, delay = 800): () => void {
 
   const check = () => {
     timer = 0;
-    if (woke || doc.hidden) return;
+    if (woke || (doc.hidden && !queued)) return;
     if ((doc.defaultView as (Window & { __weraPage?: unknown }) | null)?.__weraPage) return stop();
     if (couldBeJobPage(doc)) {
       woke = true;
@@ -89,6 +91,12 @@ export function startDetector(doc: Document, delay = 800): () => void {
   obs.observe(doc, { childList: true, subtree: true });
   doc.addEventListener('visibilitychange', schedule);
   schedule();
+  if (doc.hidden) {
+    void sendSafe<boolean>({ type: 'wera:queue', op: 'mine' }).then((q) => {
+      queued = q === true;
+      if (queued) schedule();
+    });
+  }
   return stop;
 }
 

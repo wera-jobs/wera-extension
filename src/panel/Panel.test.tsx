@@ -194,6 +194,21 @@ describe('the Wera panel', () => {
     expect(JSON.stringify(fields)).not.toContain('555');
   });
 
+  it('reports the last page when the site confirms, though the Applied card replaces the panel (#264)', async () => {
+    const plan: PagePlan = { fields: [field('w1', 'First name', { purpose: 'first_name', value: 'Ada', source: 'details', group: 'details' })], next: null, errors: 0, site: 'Greenhouse' };
+    const { calls } = fakeBackground({ job, info: { hasForm: true }, frames: formPageFrames(plan) });
+    const subs = new Set<(h: PageHandle) => void>();
+    const live: PageHandle = { ...handle('form'), subscribe: (fn) => (subs.add(fn), () => subs.delete(fn)) };
+    render(<App handle={live} show={show()} />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Autofill$/ }));
+    await finished();
+    await waitFor(() => expect(calls.find((c) => c.name === 'startRun')).toBeTruthy());
+    live.submitted = { state: 'marked', job: { id: job.id, title: 'SRE', company: 'Acme', status: 'applied' }, previous: 'saved' };
+    act(() => subs.forEach((fn) => fn(live)));
+    expect(await screen.findByRole('status', { name: 'Job applied' })).toBeTruthy();
+    await waitFor(() => expect(calls.find((c) => c.name === 'addRunFields')?.args.slice(1)).toEqual(['Greenhouse', [{ purpose: 'first_name', kind: 'text', filled: true, changed: false }]]));
+  });
+
   it('fetches the resume file once, however often Autofill is pressed', async () => {
     const plan: PagePlan = { fields: [field('w1', 'First name', { purpose: 'first_name', value: 'Ada', source: 'details', group: 'details' })], next: null, errors: 0 };
     const { calls } = fakeBackground({ job, info: { hasForm: true }, frames: formPageFrames(plan) });

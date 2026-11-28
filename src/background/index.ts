@@ -8,7 +8,6 @@ import { markApplying, passApplying } from '../shared/flow';
 import { isJobRequest } from '../shared/jobs';
 import { log } from '../shared/log';
 import { isPanelRequest } from '../shared/rpc';
-import { addToQueue, passQueueTab } from '../shared/queue';
 import { cleanRules, RULES_EVERY_MS, RULES_KEY } from '../shared/remoteRules';
 import { DEFAULT_SERVER, forgetTab, loadSession, passTabJob, pendingServer } from '../shared/storage';
 import { acceptDashboardKey } from './connect';
@@ -17,7 +16,8 @@ import { clearBadgeCache, handleJobRequest } from './jobs';
 import { clearProfileCache } from '../shared/profileCache';
 import { frameField } from './frames';
 import { ensurePanel, handlePanel } from './panel';
-import { pumpQueue, queueTabClosed, watchQueue } from './queue';
+import { addToQueue, handleQueueOp, passQueueTab, pumpQueue, queueTabClosed, watchQueue } from './queue';
+import type { QueueOp } from '../shared/queue';
 
 chrome.runtime.onInstalled.addListener(() => {
   // An update keeps the old menu: recreating it with the same id would fail.
@@ -57,6 +57,13 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 watchQueue();
 void pumpQueue();
+
+// Queue changes from panels and pages, one at a time in the background (#270). The sender's tab is the one reported on.
+chrome.runtime.onMessage.addListener((msg: { type?: string } & Partial<QueueOp>, sender, reply) => {
+  if (msg?.type !== 'wera:queue' || sender.id !== chrome.runtime.id) return false;
+  void handleQueueOp(msg as QueueOp, sender.tab?.id ?? null).then(reply, () => reply(null));
+  return true;
+});
 
 // The queue's Review button: bring that application's tab forward.
 chrome.runtime.onMessage.addListener((msg: { type?: string; tabId?: unknown }, sender) => {

@@ -12,7 +12,7 @@ import { answerKey, bestAnswer, type SavedAnswer } from '../shared/answers';
 import { detailCorrection } from '../shared/details';
 import { describeError } from '../shared/errors';
 import { loadFlow, markApplying, saveFlow, takeApplying, type Flow } from '../shared/flow';
-import { queuedTab, reportQueueTab } from '../shared/queue';
+import { queuedHere, reportQueue } from '../shared/queue';
 import { clearProfileCache, loadProfileCache, saveProfileCache } from '../shared/profileCache';
 import { log } from '../shared/log';
 import { frames } from '../shared/rpc';
@@ -82,6 +82,8 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
   // Fields Wera filled that the person then changed on the page, and whether this page was reported.
   const changedIds = useRef(new Set<string>());
   const reported = useRef(false);
+  const runIdRef = useRef(0);
+  const siteRef = useRef('');
   // The employer asks for no AI, and the user chose to have Wera draft anyway.
   const [draftAnyway, setDraftAnyway] = useState(false);
   const noAiHere = useMemo(() => [...(page.info?.traps ?? []), ...(plan?.traps ?? [])].some((t) => t.kind === 'ai_policy'), [page.info?.traps, plan?.traps]);
@@ -491,22 +493,41 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
    * How this page's fields fared, once (on Continue or when the site confirms): each field's
    * purpose (never its value), whether Wera filled it and whether the person changed it.
    */
-  const reportQuality = useCallback(async () => {
-    const runId = flow?.runId || (tabId != null ? (await loadFlow(tabId, host).catch(() => null))?.runId : 0);
+  // Sent without awaiting anything first, so it also goes out as the panel unmounts or the page unloads (#264).
+  const reportQuality = useCallback(() => {
+    const runId = runIdRef.current;
     if (reported.current || !runId) return;
     reported.current = true;
     const fields = latest.current.filter((r) => r.purpose).map((r) => ({
       purpose: r.purpose!, kind: r.kind, filled: r.status === 'filled', changed: changedIds.current.has(r.id),
     }));
     changedIds.current = new Set();
-    if (fields.length) await api.addRunFields(runId, plan?.site ?? host, fields).catch((e: unknown) => log.warn('autofill', 'reporting the page\'s fields failed', e));
-  }, [api, flow, host, plan?.site, tabId]);
-  // The site confirmed the application: the last page is reported too.
+    if (fields.length) void api.addRunFields(runId, siteRef.current || host, fields).catch((e: unknown) => log.warn('autofill', 'reporting the page\'s fields failed', e));
+  }, [api, host]);
+  const reportRef = useRef(reportQuality);
   useEffect(() => {
-    if (!page.submitted) return;
-    void reportQuality();
-    if (tabId != null) void reportQueueTab(tabId, { status: 'submitted' }).catch(() => {});
-  }, [page.submitted, reportQuality, tabId]);
+    reportRef.current = reportQuality;
+    siteRef.current = plan?.site ?? '';
+  }, [reportQuality, plan?.site]);
+  useEffect(() => {
+    runIdRef.current = flow?.runId ?? runIdRef.current;
+  }, [flow?.runId]);
+  // The site confirmed the application: the last page is reported too. The panel may unmount on that same
+  // render (the Applied card replaces it), and a full-page submit unloads it: report then as well.
+  useEffect(() => {
+    if (page.submitted) reportRef.current();
+  }, [page.submitted]);
+  useEffect(() => {
+    const handle = page.handle;
+    const onHide = () => {
+      if (handle.submitted || (handle.sentAt && Date.now() - handle.sentAt < 60_000)) reportRef.current();
+    };
+    window.addEventListener('pagehide', onHide);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      if (handle.submitted) reportRef.current();
+    };
+  }, [page.handle]);
 
   /** The page as it is now, once what went in has settled. */
   const rescan = useCallback(async (): Promise<PagePlan | null> => {
@@ -620,7 +641,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       // An application the queue opened: say how it came out, for the queue's list.
       if (tabId != null) {
         const needs = needsYou(latest.current).length;
-        void queuedTab(tabId).then((q) => (q ? reportQueueTab(tabId, { status: needs ? 'needs' : 'ready', filled: filled.length, needs }) : undefined)).catch(() => {});
+        void queuedHere().then((q) => (q ? reportQueue(needs ? 'needs' : 'ready', { filled: filled.length, needs }) : undefined)).catch(() => {});
       }
     } catch (e) {
       if (stopped()) return;
