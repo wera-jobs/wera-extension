@@ -5,6 +5,7 @@
 // (manifest), so this only talks to it; pages opened before Wera was
 // installed or updated get it injected first.
 import { jobSitePassword } from './vault';
+import { isJobSiteHost } from '../shared/jobSites';
 import type { LogEntry } from '../shared/log';
 import type { FrameOps } from '../shared/rpc';
 import { uniqueTraps } from '../shared/traps';
@@ -144,17 +145,51 @@ export function pressApply(tabId: number): Promise<{ ok: boolean }> {
   return sendTo<{ ok: boolean }>(tabId, 0, { type: 'wera:press-apply' }).catch(() => ({ ok: false }));
 }
 
+/** Undo autofill (#271): each frame puts its fields back; ids carry their frame. */
+export async function revert(tabId: number, ids?: string[]): Promise<{ id: string; ok: boolean; note?: string }[]> {
+  const byFrame = new Map<number, string[] | undefined>();
+  if (ids) {
+    for (const id of ids) {
+      const f = parseField(id);
+      byFrame.set(f.frameId, [...(byFrame.get(f.frameId) ?? []), f.id]);
+    }
+  } else {
+    for (const frameId of await reach(tabId)) byFrame.set(frameId, undefined);
+  }
+  const out: { id: string; ok: boolean; note?: string }[] = [];
+  for (const [frameId, local] of byFrame) {
+    const got = await sendTo<{ id: string; ok: boolean; note?: string }[]>(tabId, frameId, { type: 'wera:revert', ...(local ? { ids: local } : {}) }).catch(() => []);
+    out.push(...(got ?? []).map((r) => ({ ...r, id: frameField(frameId, r.id) })));
+  }
+  return out;
+}
+
 export async function highlight(tabId: number, id: string): Promise<void> {
   const f = parseField(id);
   await sendTo(tabId, f.frameId, { type: 'wera:highlight', id: f.id }).catch(() => {});
 }
 
-/** Fills the email and the kept password on a job site's account page, in the frame that has one. */
+/**
+ * The frame of the tab with a job site's account form, on a known applicant system's host. Asked without
+ * the password: it goes to that one frame only, never broadcast to the tab's other frames (#265).
+ */
+export async function accountFrame(tabId: number): Promise<{ frameId: number; host: string; page: 'create' | 'sign-in' } | null> {
+  const frameIds = await reach(tabId);
+  const replies = await sendAll<{ page: 'create' | 'sign-in' | null; host: string }>(tabId, frameIds, { type: 'wera:account-probe' });
+  for (const { frameId, value: v } of replies) {
+    if (v.page && isJobSiteHost(v.host)) return { frameId, host: v.host, page: v.page };
+  }
+  return null;
+}
+
+/** Fills the email and this site's kept password on its account page, in that frame alone. */
 export async function account(tabId: number, email: string): Promise<{ filled: number; page: 'create' | 'sign-in' | null }> {
-  const password = await jobSitePassword();
+  const at = await accountFrame(tabId);
+  if (!at) return { filled: 0, page: null };
+  const password = await jobSitePassword(at.host);
   if (!password) return { filled: 0, page: null };
-  const replies = await sendAll<{ filled: number; page: 'create' | 'sign-in' | null }>(tabId, await reach(tabId), { type: 'wera:account', email, password });
-  return replies.map((r) => r.value).find((v) => v && v.filled > 0) ?? { filled: 0, page: null };
+  return sendTo<{ filled: number; page: 'create' | 'sign-in' | null }>(tabId, at.frameId, { type: 'wera:account', email, password })
+    .catch(() => ({ filled: 0, page: null }));
 }
 
 /** Ends the fill under way in every frame of the tab. */
@@ -197,4 +232,6 @@ export const run: { [K in keyof FrameOps]: (tabId: number, ...args: FrameOps[K][
   options,
   log: logs,
   account,
+  accountFrame,
+  revert,
 };

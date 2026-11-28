@@ -3,7 +3,7 @@
 // person to check and submit. Wera never submits.
 import { useEffect, useState } from 'react';
 import { ListChecks, X } from 'lucide-react';
-import { changeQueue, loadQueue, QUEUE_KEY, type QueueItem, type QueueStatus } from '../shared/queue';
+import { loadQueue, queueOp, QUEUE_KEY, type QueueItem, type QueueStatus } from '../shared/queue';
 
 const WORDS: Record<QueueStatus, [string, string]> = {
   waiting: ['Waiting', 'text-faint'],
@@ -34,10 +34,10 @@ export function QueueCard({ tabId }: { tabId: number | null }) {
   const done = items.length - open.length;
   const review = (i: QueueItem) => {
     if (i.tabId != null) void chrome.runtime.sendMessage({ type: 'wera:queue-focus', tabId: i.tabId }).catch(() => {});
-    else void changeQueue((list) => list.map((x) => (x.id === i.id ? { ...x, status: 'waiting', at: Date.now() } : x)));
+    else void queueOp({ op: 'retry', id: i.id });
   };
-  const remove = (i: QueueItem) => void changeQueue((list) => list.filter((x) => x.id !== i.id));
-  const clear = () => void changeQueue((list) => list.filter((x) => x.status !== 'submitted' && x.status !== 'failed'));
+  const remove = (i: QueueItem) => void queueOp({ op: 'remove', id: i.id });
+  const clear = () => void queueOp({ op: 'clear-done' });
   return (
     <section aria-label="Application queue" className="rounded-card border border-border bg-surface px-3 py-2.5 text-xs">
       <header className="mb-1.5 flex items-center gap-1.5">

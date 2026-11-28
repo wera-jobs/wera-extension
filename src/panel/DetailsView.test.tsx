@@ -1,9 +1,15 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WeraApi } from '../shared/api';
+import { clearProfileCache } from '../shared/profileCache';
 import { DetailsView } from './DetailsView';
 
-afterEach(cleanup);
+vi.mock('../shared/profileCache', () => ({ clearProfileCache: vi.fn(async () => {}) }));
+
+afterEach(() => {
+  cleanup();
+  vi.mocked(clearProfileCache).mockClear();
+});
 
 const view = (applicant: Record<string, string>, more = {}) => ({
   applicant, saved: true, sources: {}, skills: [], experience: [], education: [], ...more,
@@ -54,6 +60,8 @@ describe('My details', () => {
     fireEvent.click(within(saved).getByRole('button', { name: 'Forget the answer to Expected start date?' }));
     expect(deleteAnswer).toHaveBeenCalledWith(2);
     expect(within(saved).getByText('No saved answer matches.')).toBeInTheDocument();
+    // The next Autofill reads the answers fresh (#269).
+    await waitFor(() => expect(clearProfileCache).toHaveBeenCalled());
   });
 });
 
@@ -73,5 +81,7 @@ describe('editing my details in the panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(saveApplicant).toHaveBeenCalledWith(expect.objectContaining({ first_name: 'Ada', city: 'Austin', veteran: 'I am a veteran, but not a protected veteran' })));
     expect(await screen.findByRole('button', { name: 'Copy City: Austin' })).toBeInTheDocument();
+    // The next Autofill fills the details as just saved (#269).
+    expect(clearProfileCache).toHaveBeenCalled();
   });
 });

@@ -1,16 +1,17 @@
 // An application in the Wera panel: one Autofill button, then only what
 // still needs the user (with why), Continue on multi-page forms, the
 // resume and cover letter Wera uses, and what it filled.
-import { useEffect, useMemo, useState } from 'react';
+import { AppliedBefore, Dealbreakers } from './Dealbreakers';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import clsx from 'clsx';
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Copy, FileText, Flag, PenLine, RefreshCw, Sparkles, Square, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Copy, FileText, Flag, PenLine, RefreshCw, Sparkles, Square, Zap, Undo2, Ban } from 'lucide-react';
 import type { LetterSteer, WeraApi } from '../shared/api';
 import { PAST_APPLIED } from '../shared/jobs';
 import { frames, rpc } from '../shared/rpc';
 import { diagnostics, reportPage, REPORT_DETAILS_MAX } from './diagnostics';
 import { describeError } from '../shared/errors';
 import type { PanelProps } from './Panel';
-import { isGuess, rowLabel } from './rows';
+import { isGuess, rowLabel, parsedDifferently } from './rows';
 import { BigButton, Button, Notice } from './ui';
 import { LETTER, RESUME, needsYou, useAutofill, type Row } from './useAutofill';
 import type { PanelPageState } from './usePanelPage';
@@ -58,6 +59,10 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
           </div>
         </Notice>
       )}
+      {a.phase === 'idle' && <Dealbreakers api={api} text={page.info?.text ?? ''} job={page.job} />}
+      {a.phase === 'idle' && !(page.job?.application_status && PAST_APPLIED.has(page.job.application_status)) && (
+        <AppliedBefore api={api} company={page.job?.company ?? page.handle.company} title={page.job?.title ?? page.handle.title} jobId={page.job?.id ?? null} />
+      )}
       {(a.plan?.gate ?? page.info?.gate) && <Notice tone="warn">{a.plan?.gate ?? page.info?.gate}</Notice>}
       {/account|sign in/i.test(a.plan?.gate ?? page.info?.gate ?? '') && <AccountHelp api={api} />}
       {page.job?.application_status && PAST_APPLIED.has(page.job.application_status) && !page.submitted && (
@@ -67,6 +72,12 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
         <BigButton className="min-w-0 flex-1" onClick={() => void a.autofill()} busy={a.busy} title="Alt+Shift+F">
           {!a.busy && <Zap className="size-4" />} <span className="truncate">{label}</span>
         </BigButton>
+        {done && !a.busy && filled.length > 0 && (
+          <button type="button" onClick={() => void a.undo()} title="Put every field Wera filled back as it was"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-text hover:bg-surface-2">
+            <Undo2 className="size-3.5" /> Undo
+          </button>
+        )}
         {a.stoppable && (
           <button type="button" onClick={a.stop} title="Stop filling. What is already filled stays."
             className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-text hover:border-bad/50 hover:text-bad">
@@ -74,7 +85,8 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
           </button>
         )}
       </div>
-      {total > 0 && <Completion rows={a.rows} open={done} />}
+      <ParseDiff rows={a.rows} onFix={(list) => void Promise.all(list.map((r) => a.fillOne(r, r.value)))} />
+      {total > 0 && <Completion rows={a.rows} open={done} onUndo={(id) => void a.undo([id])} onNever={(r, on) => void a.setNever(r, on)} />}
       {a.phase === 'idle' && !a.plan && (
         <p className="text-center text-[11px] text-faint">Fills your details, attaches your resume and drafts the open questions. You review and submit.</p>
       )}
@@ -89,7 +101,10 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
 
       {done && needs.length > 0 && (
         <div className="anim-rise space-y-1.5">
-          <h3 className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-muted uppercase"><AlertTriangle className="size-3.5 text-warn" /> Needs you ({needs.length})</h3>
+          <div className="flex items-center gap-2">
+            <h3 className="flex flex-1 items-center gap-1.5 text-[11px] font-semibold tracking-wide text-muted uppercase"><AlertTriangle className="size-3.5 text-warn" /> Needs you ({needs.length})</h3>
+            <Stepper rows={needs} />
+          </div>
           <ul className="space-y-1.5">{needs.map((r) => <NeedRow key={r.id} r={r} onUse={(v) => void a.fillOne(r, v)} />)}</ul>
           {guesses > 1 && <Button className="w-full" busy={a.busy} onClick={() => void a.acceptGuesses()}>Use all {guesses} guesses</Button>}
         </div>
@@ -238,7 +253,7 @@ function Docs({ api, page, a }: { api: WeraApi; page: PanelPageState; a: ReturnT
           <div className="min-w-0 flex-1">
             <p className="text-xs font-medium">Resume</p>
             <p className="truncate text-[11px] text-muted">{a.plan ? resumeText : 'attached when Wera fills the form'}</p>
-            {showTailoredScore ? <TailoredLine score={score} /> : chosen?.fit_score && (
+            {showTailoredScore ? <TailoredLine score={score} api={api} /> : chosen?.fit_score && (
               <p className="mt-0.5 text-[11px] text-muted">Fit <span className="font-mono font-semibold text-text">{chosen.fit_score.after}</span></p>
             )}
           </div>
@@ -361,20 +376,36 @@ function stateOf(r: Row): 'done' | 'check' | 'todo' | 'filling' {
   return 'todo';
 }
 
-function CompletionRow({ r }: { r: Row }) {
+/** Where a filled value came from (#271). */
+const SOURCE: Record<string, string> = { details: 'Details', profile: 'Profile', saved: 'Saved', ai: 'AI', resume: 'Resume', letter: 'Letter', you: 'You' };
+
+function CompletionRow({ r, onUndo, onNever }: { r: Row; onUndo: (id: string) => void; onNever: (r: Row, on: boolean) => void }) {
   const st = stateOf(r);
   const value = r.value === RESUME ? 'resume' : r.value === LETTER ? 'cover letter' : r.result || r.value;
+  const from = (st === 'done' || st === 'check') && r.source ? SOURCE[r.source] : undefined;
   return (
-    <li>
-      <button type="button" onClick={() => void frames('highlight', r.id)} title="Show it on the page"
-        className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[11px] hover:bg-surface-2">
+    <li className="group">
+      <div className="flex items-center">
+      <button type="button" onClick={() => void frames('highlight', r.id)} title={r.note ? `${r.note}. Show it on the page.` : 'Show it on the page'}
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[11px] hover:bg-surface-2">
         {st === 'done' ? <CheckCircle2 className="size-3.5 shrink-0 text-good" aria-label="filled" />
           : st === 'check' ? <CheckCircle2 className="size-3.5 shrink-0 text-accent-2" aria-label="filled, check it" />
           : st === 'filling' ? <span className="size-3.5 shrink-0 animate-pulse rounded-full bg-accent/40" aria-label="filling" />
           : <span className="grid size-3.5 shrink-0 place-items-center rounded-full border border-border text-faint" aria-label="not filled">–</span>}
         <span className={clsx('min-w-0 flex-1 truncate', st === 'todo' ? 'text-text' : 'text-muted')}>{rowLabel(r)}</span>
-        {st !== 'todo' && value && <span className="max-w-[45%] truncate text-text">{value}</span>}
+        {st !== 'todo' && value && <span className="max-w-[40%] truncate text-text">{value}</span>}
+        {from && <span className="shrink-0 rounded bg-surface-2 px-1 text-[9px] font-medium text-muted" title={`From: ${from}`}>{from}</span>}
+        {r.never && <span className="shrink-0 rounded bg-surface-2 px-1 text-[9px] font-medium text-faint">never</span>}
       </button>
+      {(st === 'done' || st === 'check') && (
+        <button type="button" aria-label={`Undo ${rowLabel(r)}`} title="Put this field back as it was" onClick={() => onUndo(r.id)}
+          className="ml-0.5 rounded p-1 text-faint opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-text focus:opacity-100"><Undo2 className="size-3" /></button>
+      )}
+      <button type="button" aria-label={r.never ? `Fill ${rowLabel(r)} again on this site` : `Never fill ${rowLabel(r)} on this site`}
+        title={r.never ? 'Let Wera fill this field here again' : 'Never fill this field on this site'} onClick={() => onNever(r, !r.never)}
+        className={clsx('rounded p-1 text-faint hover:text-text focus:opacity-100', r.never ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100')}><Ban className="size-3" /></button>
+      </div>
+      {r.note && (r.never || r.reverted) && <p className="truncate pl-7 text-[10px] text-faint">{r.note}</p>}
     </li>
   );
 }
@@ -384,7 +415,7 @@ function CompletionRow({ r }: { r: Row }) {
  * each required field and (folded) each optional one, with its state.
  * A row shows its field on the page.
  */
-function Completion({ rows, open: start }: { rows: Row[]; open: boolean }) {
+function Completion({ rows, open: start, onUndo, onNever }: { rows: Row[]; open: boolean; onUndo: (id: string) => void; onNever: (r: Row, on: boolean) => void }) {
   const [open, setOpen] = useState(start);
   const [opened, setOpened] = useState(start);
   if (start && !opened) {
@@ -412,7 +443,7 @@ function Completion({ rows, open: start }: { rows: Row[]; open: boolean }) {
           {required.length > 0 && (
             <section aria-label="Required fields">
               <h4 className="px-1.5 text-[10px] font-semibold tracking-wide text-faint uppercase">Required ({doneOf(required)}/{required.length})</h4>
-              <ul>{required.map((r) => <CompletionRow key={r.id} r={r} />)}</ul>
+              <ul>{required.map((r) => <CompletionRow key={r.id} r={r} onUndo={onUndo} onNever={onNever} />)}</ul>
             </section>
           )}
           {optional.length > 0 && (
@@ -420,7 +451,7 @@ function Completion({ rows, open: start }: { rows: Row[]; open: boolean }) {
               <button type="button" onClick={() => setShowOptional((v) => !v)} className="flex w-full items-center gap-1 px-1.5 text-[10px] font-semibold tracking-wide text-faint uppercase hover:text-text">
                 Optional ({doneOf(optional)}/{optional.length}) <ChevronDown className={clsx('size-3 transition-transform', showOptional && 'rotate-180')} />
               </button>
-              {showOptional && <ul>{optional.map((r) => <CompletionRow key={r.id} r={r} />)}</ul>}
+              {showOptional && <ul>{optional.map((r) => <CompletionRow key={r.id} r={r} onUndo={onUndo} onNever={onNever} />)}</ul>}
             </section>
           )}
         </div>
@@ -434,15 +465,25 @@ function Completion({ rows, open: start }: { rows: Row[]; open: boolean }) {
  * person's job-site password, kept only in this browser. Wera never presses the page's button.
  */
 function AccountHelp({ api }: { api: WeraApi }) {
+  // The account form's site (a known applicant system): its own password (#265).
+  const [site, setSite] = useState<string | null>(null);
   const [password, setPassword] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
   const [shown, setShown] = useState(false);
+  const [replacing, setReplacing] = useState(false);
   useEffect(() => {
-    void rpc<string>({ type: 'wera:vault', op: 'get' }).then(setPassword, () => setPassword(''));
+    void frames('accountFrame').then(async (at) => {
+      if (!at) return setSite('');
+      setSite(at.host);
+      setPassword(await rpc<string>({ type: 'wera:vault', op: 'get', site: at.host }));
+    }, () => setSite(''));
   }, []);
-  const vault = async (op: 'set' | 'generate', value?: string) => setPassword(await rpc<string>({ type: 'wera:vault', op, password: value }));
+  const vault = async (op: 'set' | 'generate', value?: string) => {
+    setPassword(await rpc<string>({ type: 'wera:vault', op, site, password: value }));
+    setReplacing(false);
+  };
   const fill = async () => {
     setBusy(true);
     setDone('');
@@ -458,31 +499,97 @@ function AccountHelp({ api }: { api: WeraApi }) {
       setBusy(false);
     }
   };
-  if (password === null) return null;
+  // Only on a known applicant system's account form: nowhere else does Wera offer a password.
+  if (!site || password === null) return null;
+  const choose = (
+    <div className="space-y-1.5">
+      <Button className="w-full" onClick={() => void vault('generate')}>Make a strong password for {site}</Button>
+      <div className="flex gap-1.5">
+        <input type="password" aria-label="Your password for this site" placeholder="Or type your own" value={typed} onChange={(e) => setTyped(e.target.value)}
+          className="min-w-0 flex-1 rounded-md border border-border bg-surface-2 px-2 py-1 text-xs text-text" />
+        <Button className="px-2 py-1" onClick={() => { if (typed.length >= 8) void vault('set', typed).then(() => setTyped('')); }}>Keep</Button>
+      </div>
+    </div>
+  );
   return (
     <div className="space-y-2 rounded-card border border-border bg-surface px-3 py-2.5 text-xs">
-      <p className="font-medium">Your job-site password</p>
-      <p className="text-muted">One password for the accounts job sites ask for (Workday wants one per company). It stays in this browser, encrypted; Wera's server never sees it.</p>
-      {password ? (
+      <p className="font-medium">Your password for {site}</p>
+      <p className="text-muted">Each job site gets its own, so one site's breach gives away no other. It stays in this browser, encrypted; Wera's server never sees it. Change or delete it in Settings.</p>
+      {password && !replacing ? (
         <>
           <div className="flex items-center gap-2">
             <code className="min-w-0 flex-1 truncate rounded bg-surface-2 px-2 py-1 font-mono text-[11px]">{shown ? password : '•'.repeat(12)}</code>
             <button type="button" className="text-[11px] text-muted hover:text-text" onClick={() => setShown((v) => !v)}>{shown ? 'Hide' : 'Show'}</button>
             <button type="button" className="text-[11px] text-muted hover:text-text" onClick={() => void navigator.clipboard.writeText(password).catch(() => {})}>Copy</button>
+            <button type="button" className="text-[11px] text-muted hover:text-text" onClick={() => setReplacing(true)}>Change</button>
           </div>
           <Button variant="primary" className="w-full" busy={busy} onClick={() => void fill()}>Fill my email and password</Button>
         </>
-      ) : (
-        <div className="space-y-1.5">
-          <Button className="w-full" onClick={() => void vault('generate')}>Make a strong password for me</Button>
-          <div className="flex gap-1.5">
-            <input type="password" aria-label="Your job-site password" placeholder="Or type your own" value={typed} onChange={(e) => setTyped(e.target.value)}
-              className="min-w-0 flex-1 rounded-md border border-border bg-surface-2 px-2 py-1 text-xs text-text" />
-            <Button className="px-2 py-1" onClick={() => { if (typed.length >= 8) void vault('set', typed).then(() => setTyped('')); }}>Keep</Button>
-          </div>
-        </div>
-      )}
+      ) : choose}
       {done && <p className="text-muted">{done}</p>}
     </div>
+  );
+}
+
+/**
+ * The site read the resume itself and filled some fields differently from what Wera knows (#272):
+ * the two side by side, with Fix (Wera's) or Keep (the site's) for each, and Fix all.
+ */
+function ParseDiff({ rows, onFix }: { rows: Row[]; onFix: (rows: Row[]) => void }) {
+  const [kept, setKept] = useState<Set<string>>(new Set());
+  const list = parsedDifferently(rows).filter((r) => !kept.has(r.id));
+  if (!list.length) return null;
+  return (
+    <section aria-label="Read differently" className="space-y-2 rounded-card border border-warn/40 bg-warn/5 px-3 py-2.5 text-xs">
+      <div className="flex items-center gap-2">
+        <p className="flex-1 font-medium">The site read your resume differently in {list.length} field{list.length === 1 ? '' : 's'}</p>
+        <Button className="px-2 py-1" onClick={() => onFix(list)}>Fix all from Wera</Button>
+      </div>
+      <ul className="space-y-1.5">
+        {list.map((r) => (
+          <li key={r.id} className="space-y-0.5">
+            <p className="text-[11px] text-muted">{rowLabel(r)}</p>
+            <div className="grid grid-cols-[auto_1fr] gap-x-2 text-[11px]">
+              <span className="text-faint">Site</span><span className="truncate text-bad line-through decoration-bad/40" title={r.current}>{r.current}</span>
+              <span className="text-faint">Wera</span><span className="truncate text-text" title={r.value}>{r.value}</span>
+            </div>
+            <div className="flex gap-3 text-[11px]">
+              <button type="button" className="font-medium text-accent hover:underline" onClick={() => onFix([r])} aria-label={`Fix ${rowLabel(r)} from Wera`}>Fix</button>
+              <button type="button" className="text-muted hover:text-text" onClick={() => setKept((k) => new Set(k).add(r.id))} aria-label={`Keep the site's ${rowLabel(r)}`}>Keep</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * Prev / Next through the fields that need the person (#276): each press takes the page to the
+ * field and puts the cursor in it. Alt+Shift+J does Next from anywhere on the page.
+ */
+function Stepper({ rows }: { rows: Row[] }) {
+  const [at, setAt] = useState(-1);
+  const atRef = useRef(-1);
+  const go = useCallback((by: number) => {
+    if (!rows.length) return;
+    const i = atRef.current;
+    const next = ((i < 0 && by < 0 ? 0 : i) + by + rows.length) % rows.length;
+    atRef.current = next;
+    setAt(next);
+    void frames('highlight', rows[next]!.id);
+  }, [rows]);
+  useEffect(() => {
+    const onStep = () => go(1);
+    window.addEventListener('wera:step', onStep);
+    return () => window.removeEventListener('wera:step', onStep);
+  }, [go]);
+  if (rows.length < 2) return null;
+  return (
+    <span className="inline-flex items-center gap-1 text-[11px] text-muted" aria-label="Step through the fields that need you">
+      <button type="button" className="rounded px-1 hover:bg-surface-2 hover:text-text" aria-label="Previous field that needs you" onClick={() => go(-1)}>‹</button>
+      <span className="font-mono">{at < 0 ? '–' : at + 1}/{rows.length}</span>
+      <button type="button" className="rounded px-1 hover:bg-surface-2 hover:text-text" aria-label="Next field that needs you" title="Next (Alt+Shift+J)" onClick={() => go(1)}>›</button>
+    </span>
   );
 }

@@ -1,6 +1,7 @@
 // The job the panel is on: its card (fit, title, company, tracker
 // status), Save for a posting, and what Wera did when the site confirmed
 // an application.
+import { AppliedBefore, Dealbreakers } from './Dealbreakers';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { Ban, Bookmark, ChevronDown, FileText, PartyPopper, Send, Sparkles, X, Zap } from 'lucide-react';
@@ -8,7 +9,7 @@ import type { ApplicationStatus, JobH1B, JobKeywords, ResumeSummary, WeraApi, We
 import type { JobDraft } from '../shared/types';
 import { describeError } from '../shared/errors';
 import { applyingSince, markApplying } from '../shared/flow';
-import { queuedTab } from '../shared/queue';
+import { queuedHere } from '../shared/queue';
 import { prettyReason } from '../shared/jobs';
 import { log } from '../shared/log';
 import { frames, rpc } from '../shared/rpc';
@@ -254,7 +255,7 @@ export function Posting({ api, page, tabId, onUseForm }: { api: WeraApi; page: P
   useEffect(() => {
     if (queuedApply.current || tabId == null || !canApply || page.loading) return;
     queuedApply.current = true;
-    void queuedTab(tabId).then((q) => (q ? applyNow.current?.() : undefined)).catch(() => {});
+    void queuedHere().then((q) => (q ? applyNow.current?.() : undefined)).catch(() => {});
   }, [tabId, canApply, page.loading]);
   // Only the first read shows a placeholder: a re-read (the page moved on) keeps the buttons where they are.
   if (page.loading && !page.info) return <Skeleton className="h-11" />;
@@ -310,6 +311,8 @@ export function Posting({ api, page, tabId, onUseForm }: { api: WeraApi; page: P
   }
   return (
     <div className="space-y-2">
+      <Dealbreakers api={api} text={page.info?.text ?? ''} job={page.job} />
+      <AppliedBefore api={api} company={page.job?.company ?? page.handle.company} title={page.job?.title ?? page.handle.title} jobId={page.job?.id ?? null} />
       {stuck && !error ? <Notice tone="warn">The application didn't open. Press the site's own Apply button: Wera fills the form as soon as it shows.</Notice>
         : going ? <Notice tone="good">Opening the application: Wera fills it as soon as it shows.</Notice>
         : apply && (
@@ -421,7 +424,7 @@ function TailorResume({ api, jobId }: { api: WeraApi; jobId: number }) {
       <FileText className="size-4 shrink-0 text-muted" />
       <div className="min-w-0 flex-1">
         <p className="text-xs font-medium">{score ? 'Resume tailored for this job' : 'Tailor your resume'}</p>
-        {score ? <TailoredLine score={score} /> : <p className="text-[11px] text-muted">{error || 'A copy written toward this job, used when Wera fills the application.'}</p>}
+        {score ? <TailoredLine score={score} api={api} /> : <p className="text-[11px] text-muted">{error || 'A copy written toward this job, used when Wera fills the application.'}</p>}
       </div>
       {score ? (
         <a href={api.dashboardUrl(`/jobs/${jobId}`)} target="_blank" rel="noreferrer" className="text-[11px] font-medium text-accent hover:underline">Edit</a>

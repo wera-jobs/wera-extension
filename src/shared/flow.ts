@@ -2,6 +2,7 @@
 // the run it reports to Wera, and whether the user pressed Continue (so
 // the panel fills the next page when it appears, even after a page load).
 // Session storage: gone when the browser closes.
+import { session } from './session';
 
 export interface Flow {
   /** The autofill run in Wera (0 until the first page is filled). */
@@ -22,7 +23,7 @@ const APPLYING_TTL = 15 * 60_000;
 const TTL = 3 * 3600_000;
 
 async function all(): Promise<Record<string, Flow>> {
-  const got = await chrome.storage.session.get(KEY);
+  const got = await session().get(KEY);
   return (got[KEY] as Record<string, Flow> | undefined) ?? {};
 }
 
@@ -37,29 +38,29 @@ export async function saveFlow(tabId: number, f: Flow | null): Promise<void> {
   if (f) map[tabId] = { ...f, at: Date.now() };
   else delete map[tabId];
   for (const [k, v] of Object.entries(map)) if (Date.now() - v.at > TTL) delete map[k];
-  await chrome.storage.session.set({ [KEY]: map });
+  await session().set({ [KEY]: map });
 }
 
 /** The user pressed Apply with Wera on this tab: the application that shows next fills itself. */
 export async function markApplying(tabId: number): Promise<void> {
-  const got = await chrome.storage.session.get(APPLYING);
-  await chrome.storage.session.set({ [APPLYING]: { ...(got[APPLYING] as Record<string, number> | undefined), [tabId]: Date.now() } });
+  const got = await session().get(APPLYING);
+  await session().set({ [APPLYING]: { ...(got[APPLYING] as Record<string, number> | undefined), [tabId]: Date.now() } });
 }
 
 /** Whether the user pressed Apply with Wera on this tab moments ago; it counts once. */
 export async function takeApplying(tabId: number): Promise<boolean> {
-  const got = await chrome.storage.session.get(APPLYING);
+  const got = await session().get(APPLYING);
   const map = { ...(got[APPLYING] as Record<string, number> | undefined) };
   const at = map[tabId];
   if (at == null) return false;
   delete map[tabId];
-  await chrome.storage.session.set({ [APPLYING]: map });
+  await session().set({ [APPLYING]: map });
   return Date.now() - at < APPLYING_TTL;
 }
 
 /** When the user pressed Apply with Wera on this tab, if no application has taken it yet (it is still waiting). */
 export async function applyingSince(tabId: number): Promise<number | null> {
-  const got = await chrome.storage.session.get(APPLYING);
+  const got = await session().get(APPLYING);
   const at = (got[APPLYING] as Record<string, number> | undefined)?.[tabId];
   return at != null && Date.now() - at < APPLYING_TTL ? at : null;
 }

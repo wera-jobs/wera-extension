@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { collectFields } from '../content/fields';
-import { isOpenQuestion, startAssist, wordsFor, lookedLately } from './assist';
+import { insertAtCursor, isOpenQuestion, lookedLately, quickInsertItems, rankItems, startAssist, wordsFor } from './assist';
 
 const FORM = `<form>
   <label for="fn">First name</label><input id="fn">
@@ -180,6 +180,53 @@ describe('the Wera button', () => {
     expect(email.value).toBe('ada@example.com');
     expect(shadow()!.querySelector('.pop')).toBeNull();
   });
+
+  it('Alt+Shift+I in an open question opens the picker; arrows and Enter type at the cursor', async () => {
+    const send = chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn<(m: { type: string; method?: string; args?: unknown[] }) => Promise<unknown>>>;
+    send.mockImplementation(async (m) => {
+      if (m.type === 'wera:api' && m.method === 'applicant') {
+        return { ok: true, value: { applicant: { first_name: 'Ada' }, saved: true, sources: {}, experience: [{ title: 'Data Analyst', company: 'Globex', current: true }], education: [], skills: ['Python'] } };
+      }
+      if (m.type === 'wera:api' && m.method === 'answers') return { ok: true, value: [] };
+      return null;
+    });
+    const why = document.querySelector<HTMLTextAreaElement>('#why')!;
+    why.focus();
+    why.value = 'At ';
+    why.setSelectionRange(3, 3);
+    why.dispatchEvent(new KeyboardEvent('keydown', { key: 'I', code: 'KeyI', altKey: true, shiftKey: true, bubbles: true }));
+    await vi.waitFor(() => expect(shadow()!.querySelector('.qf-row')).toBeTruthy());
+    const filter = shadow()!.querySelector<HTMLInputElement>('[aria-label="Filter your details"]')!;
+    filter.value = 'globex';
+    filter.dispatchEvent(new Event('input'));
+    filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(why.value).toBe('At Globex');
+  });
+});
+
+describe('quick insert from the keyboard (#276)', () => {
+  it('offers past jobs, schools, skills and saved answers, found by any word', () => {
+    const items = quickInsertItems({
+      applicant: { first_name: 'Ada', email: 'ada@example.com' } as never,
+      experience: [{ title: 'Data Analyst', company: 'Globex', start: '2022-01', current: true, description: 'Built the delay model.' }],
+      education: [{ school: 'Example State University', degree: 'M.S.', major: 'Computer Science' }],
+      skills: ['Python', 'SQL'],
+    }, [{ question: 'Why do you want to work here?', answer: 'Because the work matters.' }]);
+    expect(items.map((i) => i.label)).toEqual(expect.arrayContaining(['Job: Data Analyst, Globex', 'Dates: Data Analyst, Globex', 'School', 'Skills', 'Skill', 'Saved: Why do you want to work here?']));
+    expect(items.find((i) => i.label === 'Dates: Data Analyst, Globex')?.value).toBe('2022-01 to present');
+    expect(rankItems(items, 'globex work')[0]?.value).toBe('Built the delay model.');
+    expect(rankItems(items, 'why')[0]?.value).toBe('Because the work matters.');
+  });
+
+  it('puts text at the cursor, replacing a selection', () => {
+    document.body.innerHTML = '<textarea id="t">I led the X team.</textarea>';
+    const t = document.querySelector<HTMLTextAreaElement>('#t')!;
+    t.setSelectionRange(10, 11);
+    insertAtCursor(t, 'data');
+    expect(t.value).toBe('I led the data team.');
+  });
+
 });
 
 describe('looking at a focused box', () => {

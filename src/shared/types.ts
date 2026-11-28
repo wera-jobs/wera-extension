@@ -304,7 +304,10 @@ export type ContentRequest =
   /** Presses the page's Apply button: the user asked Wera to apply from the posting. */
   | { type: 'wera:press-apply' }
   | { type: 'wera:highlight'; id: string }
+  /** Undo autofill (#271): put the given fields (or all Wera filled) back as they were. */
+  | { type: 'wera:revert'; ids?: string[] }
   | { type: 'wera:account'; email: string; password: string }
+  | { type: 'wera:account-probe' }
   /** The user pressed Stop: the fill under way in this frame ends after the field it is on. */
   | { type: 'wera:stop' }
   /** The choices custom dropdowns offer (opened and closed again), by field id. */

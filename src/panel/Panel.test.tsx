@@ -194,6 +194,121 @@ describe('the Wera panel', () => {
     expect(JSON.stringify(fields)).not.toContain('555');
   });
 
+  it('reports the last page when the site confirms, though the Applied card replaces the panel (#264)', async () => {
+    const plan: PagePlan = { fields: [field('w1', 'First name', { purpose: 'first_name', value: 'Ada', source: 'details', group: 'details' })], next: null, errors: 0, site: 'Greenhouse' };
+    const { calls } = fakeBackground({ job, info: { hasForm: true }, frames: formPageFrames(plan) });
+    const subs = new Set<(h: PageHandle) => void>();
+    const live: PageHandle = { ...handle('form'), subscribe: (fn) => (subs.add(fn), () => subs.delete(fn)) };
+    render(<App handle={live} show={show()} />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Autofill$/ }));
+    await finished();
+    await waitFor(() => expect(calls.find((c) => c.name === 'startRun')).toBeTruthy());
+    live.submitted = { state: 'marked', job: { id: job.id, title: 'SRE', company: 'Acme', status: 'applied' }, previous: 'saved' };
+    act(() => subs.forEach((fn) => fn(live)));
+    expect(await screen.findByRole('status', { name: 'Job applied' })).toBeTruthy();
+    await waitFor(() => expect(calls.find((c) => c.name === 'addRunFields')?.args.slice(1)).toEqual(['Greenhouse', [{ purpose: 'first_name', kind: 'text', filled: true, changed: false }]]));
+  });
+
+  it('Undo puts the fill back; a field marked never-fill here is left alone next time (#271)', async () => {
+    const plan: PagePlan = {
+      fields: [
+        field('w1', 'First name', { purpose: 'first_name', value: 'Ada', source: 'details', group: 'details', required: true }),
+        field('w2', 'Pronouns', { purpose: 'pronouns', value: 'she/her', source: 'details', group: 'details', required: true }),
+      ],
+      next: null, errors: 0,
+    };
+    const applied: ApplyRequest[] = [];
+    const reverted: unknown[] = [];
+    const { calls } = fakeBackground({ job, info: { hasForm: true }, frames: {
+      ...formPageFrames(plan, (req) => applied.push(req)),
+      revert: (ids?: string[]) => (reverted.push(ids ?? 'all'), (ids ?? ['w1', 'w2']).map((id) => ({ id, ok: true }))),
+    } });
+    render(<App handle={handle('form')} show={show()} />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Autofill$/ }));
+    await finished();
+    // Where each value came from.
+    expect(screen.getAllByTitle('From: Details').length).toBe(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(reverted).toEqual(['all']));
+    expect(await screen.findByText('Put 2 fields back as they were.')).toBeInTheDocument();
+    // Never fill Pronouns here: the next fill leaves it.
+    await userEvent.click(screen.getByRole('button', { name: 'Never fill Pronouns on this site' }));
+    applied.length = 0;
+    await userEvent.click(screen.getByRole('button', { name: /^(Fill again|Autofill)$/ }));
+    await finished();
+    expect(applied.flatMap((r) => r.items.map((i) => i.id))).not.toContain('w2');
+    expect(screen.getByRole('button', { name: 'Fill Pronouns again on this site' })).toBeInTheDocument();
+    expect(screen.getAllByText('never').length).toBeGreaterThan(0);
+    expect(calls.length).toBeGreaterThan(0);
+  });
+
+  it('shows fields the site read from the resume differently, and fixes them from Wera (#272)', async () => {
+    const plan: PagePlan = {
+      fields: [
+        field('t1', 'Job Title', { purpose: 'exp_title', value: 'Data Analyst', current: 'Data Analyst Globex Corporation', source: 'resume', group: 'details', entry: 0 }),
+        field('t2', 'Company', { purpose: 'exp_company', value: 'Globex', current: 'Globex', source: 'resume', group: 'details', entry: 0 }),
+      ],
+      next: null, errors: 0,
+    };
+    const applied: ApplyRequest[] = [];
+    fakeBackground({ job, info: { hasForm: true }, frames: formPageFrames(plan, (req) => applied.push(req)) });
+    render(<App handle={handle('form')} show={show()} />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Autofill$/ }));
+    await finished();
+    const card = await screen.findByRole('region', { name: 'Read differently' });
+    expect(card).toHaveTextContent('differently in 1 field');
+    expect(card).toHaveTextContent('Data Analyst Globex Corporation');
+    applied.length = 0;
+    await userEvent.click(within(card).getByRole('button', { name: 'Fix all from Wera' }));
+    await waitFor(() => expect(applied.flatMap((r) => r.items)).toEqual([expect.objectContaining({ id: 't1', value: 'Data Analyst' })]));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Read differently' })).toBeNull());
+  });
+
+  it('shows what rules the person out at the top, before any filling, on an unsaved posting (#273)', async () => {
+    fakeBackground({
+      job: null,
+      info: { text: 'Senior Data Engineer. We are unable to sponsor employment visas for this role. This position is fully on-site in Austin.' },
+      api: { applicant: () => ({ applicant: { first_name: 'Ada', needs_sponsorship: 'yes', work_preference: 'remote' }, saved: true, sources: {}, experience: [], education: [], skills: [] }) },
+    });
+    render(<App handle={handle('posting')} show={show()} />);
+    const banner = await screen.findByRole('region', { name: 'Before you apply' });
+    expect(banner).toHaveTextContent("It doesn't sponsor visas, and you need sponsorship.");
+    expect(banner).toHaveTextContent('We are unable to sponsor employment visas for this role.');
+    expect(banner).toHaveTextContent('It is on-site, and you want remote work.');
+  });
+
+  it('warns before applying again to a role already applied to under another address (#274)', async () => {
+    const { calls } = fakeBackground({
+      job: null, info: { text: 'Data Analyst at Acme.' },
+      api: { jobHistory: () => [{ job_id: 41, title: 'Data Analyst - Austin, TX', status: 'applied', applied_at: '2026-11-03T12:00:00Z', url: '', same_role: true }] },
+    });
+    render(<App handle={{ ...handle('posting'), company: 'Acme', title: 'Data Analyst (Remote)' }} show={show()} />);
+    const warn = await screen.findByRole('region', { name: 'Applied here before' });
+    expect(warn).toHaveTextContent('You applied to this role at Acme on Nov 3, under another address (applied). It looks like a repost.');
+    expect(within(warn).getByRole('link', { name: 'Data Analyst - Austin, TX' })).toHaveAttribute('href', 'https://wera.example/jobs/41');
+    expect(calls.find((c) => c.name === 'jobHistory')?.args).toEqual(['Acme', 'Data Analyst (Remote)', null]);
+  });
+
+  it('steps through the fields that need the person, by button and by Alt+Shift+J (#276)', async () => {
+    const plan: PagePlan = {
+      fields: [
+        field('q1', 'Expected salary', { purpose: 'salary_expectation', required: true }),
+        field('q2', 'Relocation notes', { purpose: null, required: true, group: 'other' }),
+      ],
+      next: null, errors: 0,
+    };
+    const lit: string[] = [];
+    fakeBackground({ job, info: { hasForm: true }, frames: { ...formPageFrames(plan), highlight: (id: string) => (lit.push(id), null) } });
+    render(<App handle={handle('form')} show={show()} />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Autofill$/ }));
+    await finished();
+    await userEvent.click(await screen.findByRole('button', { name: 'Next field that needs you' }));
+    expect(screen.getByLabelText('Step through the fields that need you')).toHaveTextContent('1/2');
+    act(() => void window.dispatchEvent(new CustomEvent('wera:step')));
+    await waitFor(() => expect(lit).toEqual(['q1', 'q2']));
+    expect(screen.getByLabelText('Step through the fields that need you')).toHaveTextContent('2/2');
+  });
+
   it('fetches the resume file once, however often Autofill is pressed', async () => {
     const plan: PagePlan = { fields: [field('w1', 'First name', { purpose: 'first_name', value: 'Ada', source: 'details', group: 'details' })], next: null, errors: 0 };
     const { calls } = fakeBackground({ job, info: { hasForm: true }, frames: formPageFrames(plan) });
@@ -726,6 +841,29 @@ describe('the Wera panel', () => {
     expect(line).toHaveTextContent('Keywords55%82%');
     expect(screen.getByText('Resume tailored for this job')).toBeInTheDocument();
     expect(calls.find((c) => c.name === 'tailorResume')?.args[0]).toBe(job.id);
+  });
+
+  it('shows what tailoring changed and previews the pages before they are attached (#275)', async () => {
+    const doc = { id: 2, job_id: job.id, data: {}, layout: {}, fit: { one_page: true, summary: '' }, notes: ['Moved the Airflow pipeline work to the top'],
+      coverage: { matched: ['python', 'airflow', 'sql'], missing: ['dbt'], percent: 75 }, fit_score: { before: 70, after: 78 } };
+    const { calls } = fakeBackground({
+      job,
+      api: {
+        jobResume: () => doc,
+        jobKeywords: () => ({ keywords: [], coverage: { matched: ['python', 'sql'], missing: ['airflow', 'dbt'], percent: 50 } }),
+        previewResume: () => ({ pages: ['<svg xmlns="http://www.w3.org/2000/svg"><text>Ada</text></svg>'], measure: { pages: 1, fill: 0.9 } }),
+      },
+    });
+    render(<App handle={handle('posting')} show={show()} />);
+    await userEvent.click(await screen.findByRole('button', { name: /What changed/ }));
+    const changed = screen.getByLabelText('What tailoring changed');
+    expect(changed).toHaveTextContent('Added keywordsairflow');
+    expect(changed).toHaveTextContent('Still missingdbt');
+    expect(changed).toHaveTextContent('Moved the Airflow pipeline work to the top');
+    await userEvent.click(within(changed).getByRole('button', { name: /Preview the pages/ }));
+    const page = await screen.findByRole('img', { name: 'Page 1 of the tailored resume' });
+    expect(page.getAttribute('src')).toMatch(/^data:image\/svg\+xml;charset=utf-8,/);
+    expect(calls.find((c) => c.name === 'previewResume')?.args[0]).toMatchObject({ id: 2 });
   });
 
   it('shows how the resume meets a job not in Wera yet, before it is saved', async () => {

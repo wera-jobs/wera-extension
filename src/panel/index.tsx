@@ -2,6 +2,7 @@
 // the page script finds a posting or an application (or the user clicks
 // the toolbar icon). React, styled with the dashboard's design inside a
 // closed shadow root that is put back if the page rebuilds itself.
+import { session } from '../shared/session';
 import { StrictMode, useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { PageHandle } from '../page';
@@ -36,23 +37,25 @@ const TAB_OPEN_FOR = 30 * 60_000;
 
 /** The panel's last state in this tab: open, collapsed, or nothing recent. */
 export async function tabOpen(tabId: number, now = Date.now()): Promise<boolean | null> {
-  const got = await chrome.storage.session.get(TAB_OPEN).catch((): Record<string, unknown> => ({}));
+  const got = await session().get(TAB_OPEN).catch((): Record<string, unknown> => ({}));
   const e = (got[TAB_OPEN] as Record<string, { open: boolean; at: number }> | undefined)?.[tabId];
   return e && now - e.at < TAB_OPEN_FOR ? e.open : null;
 }
 
 async function rememberTabOpen(tabId: number, open: boolean): Promise<void> {
-  const got = await chrome.storage.session.get(TAB_OPEN);
+  const got = await session().get(TAB_OPEN);
   const now = Date.now();
   const map = Object.fromEntries(Object.entries((got[TAB_OPEN] as Record<string, { open: boolean; at: number }> | undefined) ?? {}).filter(([, e]) => now - e.at < TAB_OPEN_FOR));
   map[tabId] = { open, at: now };
-  await chrome.storage.session.set({ [TAB_OPEN]: map });
+  await session().set({ [TAB_OPEN]: map });
 }
 
 /** Messages the background sends the panel. */
 type PanelMessage =
   | { type: 'wera:panel-show'; tabId: number; open?: boolean; fill?: boolean; formFrame?: boolean }
-  | { type: 'wera:panel-toggle' };
+  | { type: 'wera:panel-toggle' }
+  /** Alt+Shift+J: the next field that needs the person (#276). */
+  | { type: 'wera:panel-step' };
 
 /**
  * Tailwind registers some of its variables with @property, which a shadow
@@ -272,6 +275,8 @@ function mount(handle: PageHandle, first: { tabId: number; open?: boolean; fill?
     if (msg?.type === 'wera:panel-show') {
       show = { ...show, tabId: msg.tabId, opens: show.opens + (msg.open ? 1 : 0), fills: show.fills + (msg.fill ? 1 : 0), formFrames: show.formFrames + (msg.formFrame ? 1 : 0) };
       render();
+    } else if (msg?.type === 'wera:panel-step') {
+      window.dispatchEvent(new CustomEvent('wera:step'));
     } else if (msg?.type === 'wera:panel-toggle') {
       show = { ...show, toggles: show.toggles + 1 };
       render();

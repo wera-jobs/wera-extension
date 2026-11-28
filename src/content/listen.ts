@@ -13,8 +13,9 @@ import { formFrameOrigins } from './frames';
 import { findApply, hasPreFormGate, ownApplicationForm, pageDocument, pageKind } from './detect';
 import { siteFor } from './sites';
 import { pressNext } from './next';
-import { fillAccount } from './account';
-import { addEntries, applyItems, highlight, planForm, snapshot, stopFilling } from './plan';
+import { accountPage, fillAccount } from './account';
+import { revert } from './undo';
+import { addEntries, applyItems, highlight, planForm, snapshot, stopFilling, inFillQueue } from './plan';
 import { mainText } from './text';
 import { bodyText, looksSubmitted, watchPage } from './watch';
 
@@ -103,7 +104,8 @@ export function listen() {
         return true; // async reply
       case 'wera:options': {
         const fields = msg.ids.map((id) => collectFields(document).find((f) => f.id === id)).filter((f) => f != null);
-        peekOptions(fields).then(reply, () => reply({}));
+        // In line with this frame's fills: reading a list opens and closes it (#268).
+        inFillQueue(() => peekOptions(fields)).then(reply, () => reply({}));
         return true; // async reply
       }
       case 'wera:log':
@@ -130,6 +132,12 @@ export function listen() {
       }
       case 'wera:highlight':
         reply({ ok: highlight(document, msg.id) });
+        return false;
+      case 'wera:revert':
+        revert(document, msg.ids).then(reply, () => reply([]));
+        return true; // async reply
+      case 'wera:account-probe':
+        reply(accountPage(document));
         return false;
       case 'wera:account':
         reply(fillAccount(document, msg.email, msg.password));

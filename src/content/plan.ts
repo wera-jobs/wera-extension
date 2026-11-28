@@ -14,6 +14,7 @@ import { asksOwnWords, trapMeaning, uniqueTraps, type Trap } from '../shared/tra
 import { LETTER, RESUME } from '../shared/markers';
 import { SELF_ID } from '../shared/selfId';
 import { classify } from './classify';
+import { rememberBefore } from './undo';
 import { ariaChecked, byId, collectFields, isPressed, isRichText, isWorkdayPrompt, listboxValue, type Field } from './fields';
 import { attachFile, base64ToFile, comboboxChoice, enterValue, mark, setNativeValue, verifyFileUpload, wait } from './fill';
 import { isPlaceholderOption, matchOption } from './match';
@@ -480,6 +481,20 @@ export function applyItems(root: ParentNode, items: FillItem[], opts: ApplyOptio
   return next;
 }
 
+/**
+ * Runs other work that opens dropdowns (reading a list's choices: #268) in the same per-frame line
+ * as fills, so the two never fight over focus, open portals or Escape. It counts as applying, so
+ * the page watcher ignores the change events it causes.
+ */
+export function inFillQueue<T>(work: () => Promise<T>): Promise<T> {
+  applyingNow++;
+  const next = queue.then(work).finally(() => {
+    applyingNow--;
+  });
+  queue = next.catch(() => {});
+  return next;
+}
+
 async function applyNow(root: ParentNode, items: FillItem[], opts: ApplyOptions, run: number): Promise<FillResult[]> {
   const fields = new Map(collectFields(root).map((f) => [f.id, f]));
   const doc = (root as Node).nodeType === 9 ? (root as Document) : (root as Node).ownerDocument;
@@ -506,6 +521,8 @@ async function applyNow(root: ParentNode, items: FillItem[], opts: ApplyOptions,
       }
       const purpose = f ? classify(f) : null;
       const res: FillResult = { id: item.id, label: f?.label.slice(0, 160) ?? '', purpose, status: 'review', required: f?.required ?? false };
+      // Undo (#271): the field as it was before Wera's first write to it.
+      if (f?.el.isConnected && !f.trap && !user?.inside(f.el)) rememberBefore(f, currentValue(f));
       try {
         if (!f || !f.el.isConnected) {
           res.note = 'this field is no longer on the page';

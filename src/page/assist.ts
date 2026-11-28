@@ -20,7 +20,7 @@ import { remoteApi } from '../shared/rpc';
 import { loadSettings } from '../shared/settings';
 import { loadSession } from '../shared/storage';
 import { followTheme } from '../shared/theme';
-import type { Applicant } from '../shared/types';
+import type { Applicant, Experience, Education } from '../shared/types';
 import { BASE, el, icon, logoMark, mountShadow } from './ui';
 
 const CSS = `${BASE}
@@ -62,6 +62,7 @@ const CSS = `${BASE}
 .qf-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); text-align: left; font-size: 12px; }
 .qf-row:hover { border-color: color-mix(in oklab, var(--accent) 50%, transparent); background: var(--surface-2); }
 .qf-row.best { border-color: color-mix(in oklab, var(--accent) 55%, transparent); background: color-mix(in oklab, var(--accent) 10%, var(--bg)); }
+.qf-row.active { outline: 2px solid var(--accent); outline-offset: -1px; }
 .qf-k { color: var(--muted); font-size: 11px; shrink: 0; }
 .qf-v { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .pop { animation: none; } .spin { animation: none; } }`;
@@ -126,6 +127,68 @@ function quickFillItems(a: Applicant): { label: string; value: string }[] {
     ['Years experience', a.years_experience],
   ];
   return pairs.filter(([, v]) => typeof v === 'string' && v.trim().length > 0).map(([label, value]) => ({ label, value: value.trim() }));
+}
+
+/**
+ * Everything the quick-insert picker offers (#276): the basic details, then each past job and
+ * school, the skills, and saved answers.
+ */
+export function quickInsertItems(view: { applicant: Applicant; experience?: Experience[]; education?: Education[]; skills?: string[] }, saved: { question: string; answer: string }[] = []): { label: string; value: string }[] {
+  const out = quickFillItems(view.applicant);
+  const add = (label: string, value: string | undefined) => {
+    const v = (value ?? '').trim();
+    if (v && !out.some((o) => o.label === label && o.value === v)) out.push({ label, value: v });
+  };
+  for (const x of view.experience ?? []) {
+    const at = `${x.title}, ${x.company}`;
+    add(`Job: ${at}`, x.title);
+    add(`Company: ${at}`, x.company);
+    add(`Dates: ${at}`, [x.start, x.current ? 'present' : x.end].filter(Boolean).join(' to '));
+    add(`Work: ${at}`, x.description);
+  }
+  for (const x of view.education ?? []) {
+    add('School', x.school);
+    add(`Degree: ${x.school}`, [x.degree, x.major].filter(Boolean).join(', '));
+  }
+  if (view.skills?.length) {
+    add('Skills', view.skills.join(', '));
+    for (const s of view.skills.slice(0, 40)) add('Skill', s);
+  }
+  for (const a of saved.slice(0, 60)) add(`Saved: ${a.question.slice(0, 80)}`, a.answer);
+  return out;
+}
+
+/** Items matching every typed word (in the label or the value), label matches first. */
+export function rankItems<T extends { label: string; value: string }>(items: T[], query: string): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return items;
+  const scored = items.map((it, i) => {
+    const label = it.label.toLowerCase();
+    const hay = `${label} ${it.value.toLowerCase()}`;
+    if (!words.every((w) => hay.includes(w))) return null;
+    const score = words.reduce((n, w) => n + (label.startsWith(w) ? 3 : label.includes(w) ? 2 : 1), 0);
+    return { it, score, i };
+  }).filter((x): x is { it: T; score: number; i: number } => x != null);
+  return scored.sort((a, b) => b.score - a.score || a.i - b.i).map((x) => x.it);
+}
+
+/** Puts text at the cursor (replacing a selection), as typing would. */
+export function insertAtCursor(el: HTMLElement, text: string): boolean {
+  if (isRichText(el)) {
+    el.focus();
+    return el.ownerDocument.execCommand?.('insertText', false, text) ?? insertText(el, text);
+  }
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return false;
+  const v = el.value;
+  const start = el.selectionStart ?? v.length;
+  const end = el.selectionEnd ?? start;
+  insertText(el, v.slice(0, start) + text + v.slice(end));
+  try {
+    el.setSelectionRange(start + text.length, start + text.length);
+  } catch {
+    // an input type without a cursor (email): fine
+  }
+  return true;
 }
 
 /** How long an answer the field takes: its character limit, else a short answer for a text box. */
@@ -248,7 +311,7 @@ export function startAssist(doc: Document): () => void {
     place();
   };
 
-  const openQuickFill = async () => {
+  const openQuickFill = async (atCursor = false) => {
     const f = field;
     if (!f) return;
     closePop();
@@ -256,7 +319,7 @@ export function startAssist(doc: Document): () => void {
     const label = f.label.replace(/\s*\*\s*$/, '') || 'Quick fill';
     const x = el(doc, 'button', { class: 'x', type: 'button', 'aria-label': 'Close' }, icon(doc, 'x'));
     x.addEventListener('click', closePop);
-    const filter = el(doc, 'input', { type: 'text', placeholder: 'Filter your details…', 'aria-label': 'Filter your details' });
+    const filter = el(doc, 'input', { type: 'text', placeholder: 'Search your details, jobs, skills and answers…', 'aria-label': 'Filter your details' });
     const list = el(doc, 'div', { class: 'qf-list' });
     pop = el(doc, 'section', { class: 'pop', role: 'dialog', 'aria-label': 'Fill from your Wera profile' },
       el(doc, 'div', { class: 'top' }, logoMark(doc, 18), el(doc, 'b', {}, 'Wera'), el(doc, 'span', { class: 'q', title: label }, label), x),
@@ -282,34 +345,65 @@ export function startAssist(doc: Document): () => void {
     }
     const purpose = classify(f);
     const suggested = purpose ? firstChoice(valueFor(purpose, view.applicant)) : '';
-    const all = quickFillItems(view.applicant);
+    const saved = (await loadProfileCache(server).catch(() => null))?.saved ?? (await remoteApi(server).answers().catch(() => []));
+    const all = quickInsertItems(view, saved);
     const ordered = suggested
       ? [{ label: 'Best match', value: suggested, best: true }, ...all.filter((it) => it.value !== suggested).map((it) => ({ ...it, best: false }))]
       : all.map((it) => ({ ...it, best: false }));
 
+    let shown: typeof ordered = [];
+    let active = 0;
+    const choose = (it: { value: string }) => {
+      if (!f.el.isConnected) return;
+      // Opened from the keyboard, it types at the cursor; from the mark, it fills the box.
+      if (atCursor) insertAtCursor(f.el, it.value);
+      else insertText(f.el, it.value);
+      closePop();
+      hideMark();
+      f.el.focus?.();
+    };
     const render = (q: string) => {
-      const needle = q.trim().toLowerCase();
-      const shown = needle ? ordered.filter((it) => it.label.toLowerCase().includes(needle) || it.value.toLowerCase().includes(needle)) : ordered;
+      shown = rankItems(ordered, q).slice(0, 60);
+      active = 0;
       if (!shown.length) {
         list.replaceChildren(el(doc, 'div', { class: 'meta' }, 'No matching details in your profile.'));
         return;
       }
-      list.replaceChildren(...shown.map((it) => {
-        const row = el(doc, 'button', { class: it.best ? 'qf-row best' : 'qf-row', type: 'button' },
+      list.replaceChildren(...shown.map((it, i) => {
+        const row = el(doc, 'button', { class: `qf-row${it.best ? ' best' : ''}${i === 0 ? ' active' : ''}`, type: 'button', role: 'option', 'aria-selected': i === 0 ? 'true' : 'false' },
           el(doc, 'span', { class: 'qf-k' }, it.label),
           el(doc, 'span', { class: 'qf-v' }, it.value));
-        row.addEventListener('click', () => {
-          if (!f.el.isConnected) return;
-          insertText(f.el, it.value);
-          closePop();
-          hideMark();
-        });
+        row.addEventListener('click', () => choose(it));
         return row;
       }));
       place();
     };
+    const move = (by: number) => {
+      if (!shown.length) return;
+      active = (active + by + shown.length) % shown.length;
+      [...list.children].forEach((row, i) => {
+        row.classList.toggle('active', i === active);
+        row.setAttribute('aria-selected', i === active ? 'true' : 'false');
+        if (i === active) (row as HTMLElement).scrollIntoView?.({ block: 'nearest' });
+      });
+    };
+    list.setAttribute('role', 'listbox');
     filter.addEventListener('input', () => render(filter.value));
+    filter.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        move(e.key === 'ArrowDown' ? 1 : -1);
+      } else if (e.key === 'Enter' && shown[active]) {
+        e.preventDefault();
+        choose(shown[active]!);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closePop();
+        f.el.focus?.();
+      }
+    });
     render('');
+    filter.focus();
   };
 
   const openPop = async () => {
@@ -463,6 +557,8 @@ export function startAssist(doc: Document): () => void {
       if (!onForm) return;
       const f = collectFields(doc, undefined, true).find((x) => x.el === target);
       if (!f || doc.activeElement !== target) return;
+      // The person opened the picker from the keyboard while this was loading: leave it open.
+      if (pop && field?.el === target) return;
       if (isOpenQuestion(f)) {
         closePop();
         showMark(f, 'draft');
@@ -481,8 +577,29 @@ export function startAssist(doc: Document): () => void {
       }
     }, 200);
   };
+  /** The quick-insert picker for the box the person is in, from the keyboard (#276). */
+  const quickInsertHere = (target: HTMLElement) => {
+    const rich = target.closest?.<HTMLElement>('[contenteditable="true"], [contenteditable=""], [role="textbox"]');
+    const box = rich && isRichText(rich) ? rich : target;
+    if (!(box instanceof HTMLInputElement || box instanceof HTMLTextAreaElement || isRichText(box))) return false;
+    const f = collectFields(doc, undefined, true).find((x) => x.el === box);
+    if (!f || f.trap) return false;
+    window.clearTimeout(hideTimer);
+    field = f;
+    void openQuickFill(true);
+    return true;
+  };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && pop) closePop();
+    // Alt+Shift+I in any box: insert a detail, past job, skill or saved answer at the cursor.
+    if (e.altKey && e.shiftKey && e.code === 'KeyI' && !pop && e.target instanceof HTMLElement && quickInsertHere(e.target)) e.preventDefault();
+  };
+  // Typing "/wera" in a box opens the same picker, and the "/wera" goes away.
+  const onInput = (e: Event) => {
+    const t = e.target as HTMLElement | null;
+    if (!(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) || !t.value.endsWith('/wera') || pop) return;
+    insertText(t, t.value.slice(0, -5));
+    quickInsertHere(t);
   };
   const onMove = () => place();
   // A click anywhere else on the page closes the draft.
@@ -495,6 +612,7 @@ export function startAssist(doc: Document): () => void {
   doc.addEventListener('focusin', onFocus, true);
   doc.addEventListener('focusout', onBlur, true);
   doc.addEventListener('keydown', onKey, true);
+  doc.addEventListener('input', onInput, true);
   doc.addEventListener('mousedown', onDown, true);
   window.addEventListener('scroll', onMove, true);
   window.addEventListener('resize', onMove);
@@ -502,6 +620,7 @@ export function startAssist(doc: Document): () => void {
     doc.removeEventListener('focusin', onFocus, true);
     doc.removeEventListener('focusout', onBlur, true);
     doc.removeEventListener('keydown', onKey, true);
+    doc.removeEventListener('input', onInput, true);
     doc.removeEventListener('mousedown', onDown, true);
     window.removeEventListener('scroll', onMove, true);
     window.removeEventListener('resize', onMove);

@@ -59,6 +59,10 @@ export interface BadgeResult {
   early?: boolean;
   /** The posting has come down. */
   closed?: boolean;
+  /** The person applied to this role at this company lately, on another address (a repost: #274). */
+  repost?: boolean;
+  /** How many of the person's recent applications are at this company (#274). */
+  companyApplied?: number;
 }
 
 export type JobRequest =
