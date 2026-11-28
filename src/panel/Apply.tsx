@@ -2,7 +2,7 @@
 // still needs the user (with why), Continue on multi-page forms, the
 // resume and cover letter Wera uses, and what it filled.
 import { AppliedBefore, Dealbreakers } from './Dealbreakers';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import clsx from 'clsx';
 import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Copy, FileText, Flag, PenLine, RefreshCw, Sparkles, Square, Zap, Undo2, Ban } from 'lucide-react';
 import type { LetterSteer, WeraApi } from '../shared/api';
@@ -101,7 +101,10 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
 
       {done && needs.length > 0 && (
         <div className="anim-rise space-y-1.5">
-          <h3 className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-muted uppercase"><AlertTriangle className="size-3.5 text-warn" /> Needs you ({needs.length})</h3>
+          <div className="flex items-center gap-2">
+            <h3 className="flex flex-1 items-center gap-1.5 text-[11px] font-semibold tracking-wide text-muted uppercase"><AlertTriangle className="size-3.5 text-warn" /> Needs you ({needs.length})</h3>
+            <Stepper rows={needs} />
+          </div>
           <ul className="space-y-1.5">{needs.map((r) => <NeedRow key={r.id} r={r} onUse={(v) => void a.fillOne(r, v)} />)}</ul>
           {guesses > 1 && <Button className="w-full" busy={a.busy} onClick={() => void a.acceptGuesses()}>Use all {guesses} guesses</Button>}
         </div>
@@ -558,5 +561,35 @@ function ParseDiff({ rows, onFix }: { rows: Row[]; onFix: (rows: Row[]) => void 
         ))}
       </ul>
     </section>
+  );
+}
+
+/**
+ * Prev / Next through the fields that need the person (#276): each press takes the page to the
+ * field and puts the cursor in it. Alt+Shift+J does Next from anywhere on the page.
+ */
+function Stepper({ rows }: { rows: Row[] }) {
+  const [at, setAt] = useState(-1);
+  const atRef = useRef(-1);
+  const go = useCallback((by: number) => {
+    if (!rows.length) return;
+    const i = atRef.current;
+    const next = ((i < 0 && by < 0 ? 0 : i) + by + rows.length) % rows.length;
+    atRef.current = next;
+    setAt(next);
+    void frames('highlight', rows[next]!.id);
+  }, [rows]);
+  useEffect(() => {
+    const onStep = () => go(1);
+    window.addEventListener('wera:step', onStep);
+    return () => window.removeEventListener('wera:step', onStep);
+  }, [go]);
+  if (rows.length < 2) return null;
+  return (
+    <span className="inline-flex items-center gap-1 text-[11px] text-muted" aria-label="Step through the fields that need you">
+      <button type="button" className="rounded px-1 hover:bg-surface-2 hover:text-text" aria-label="Previous field that needs you" onClick={() => go(-1)}>‹</button>
+      <span className="font-mono">{at < 0 ? '–' : at + 1}/{rows.length}</span>
+      <button type="button" className="rounded px-1 hover:bg-surface-2 hover:text-text" aria-label="Next field that needs you" title="Next (Alt+Shift+J)" onClick={() => go(1)}>›</button>
+    </span>
   );
 }

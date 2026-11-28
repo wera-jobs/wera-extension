@@ -18,7 +18,7 @@ import { clearProfileCache } from '../shared/profileCache';
 import { frameField } from './frames';
 import { ensurePanel, handlePanel } from './panel';
 import { addToQueue, handleQueueOp, passQueueTab, pumpQueue, queueTabClosed, watchQueue } from './queue';
-import type { QueueOp } from '../shared/queue';
+import { loadQueue, type QueueOp } from '../shared/queue';
 
 chrome.runtime.onInstalled.addListener(() => {
   // An update keeps the old menu: recreating it with the same id would fail.
@@ -126,7 +126,20 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === 'toggle-panel') void toggle(tab);
   if (command === 'fill-form') void toggle(tab, true);
+  // Keyboard-first (#276): the next field that needs the person, the next queued application that's ready.
+  if (command === 'next-needs' && tab?.id != null) void chrome.tabs.sendMessage(tab.id, { type: 'wera:panel-step' }, { frameId: 0 }).catch(() => {});
+  if (command === 'next-queued') void focusNextQueued(tab?.id ?? null);
 });
+
+/** Brings forward the next queued application that is ready or needs the person, after the current tab's. */
+async function focusNextQueued(current: number | null): Promise<void> {
+  const items = (await loadQueue()).filter((i) => (i.status === 'ready' || i.status === 'needs') && i.tabId != null);
+  if (!items.length) return;
+  const at = items.findIndex((i) => i.tabId === current);
+  const next = items[(at + 1) % items.length]!;
+  const t = await chrome.tabs.update(next.tabId, { active: true }).catch(() => null);
+  if (t?.windowId != null) await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+}
 
 chrome.runtime.onMessage.addListener((msg: unknown, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.tab?.id == null) return false;

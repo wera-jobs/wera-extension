@@ -289,6 +289,26 @@ describe('the Wera panel', () => {
     expect(calls.find((c) => c.name === 'jobHistory')?.args).toEqual(['Acme', 'Data Analyst (Remote)', null]);
   });
 
+  it('steps through the fields that need the person, by button and by Alt+Shift+J (#276)', async () => {
+    const plan: PagePlan = {
+      fields: [
+        field('q1', 'Expected salary', { purpose: 'salary_expectation', required: true }),
+        field('q2', 'Relocation notes', { purpose: null, required: true, group: 'other' }),
+      ],
+      next: null, errors: 0,
+    };
+    const lit: string[] = [];
+    fakeBackground({ job, info: { hasForm: true }, frames: { ...formPageFrames(plan), highlight: (id: string) => (lit.push(id), null) } });
+    render(<App handle={handle('form')} show={show()} />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Autofill$/ }));
+    await finished();
+    await userEvent.click(await screen.findByRole('button', { name: 'Next field that needs you' }));
+    expect(screen.getByLabelText('Step through the fields that need you')).toHaveTextContent('1/2');
+    act(() => void window.dispatchEvent(new CustomEvent('wera:step')));
+    await waitFor(() => expect(lit).toEqual(['q1', 'q2']));
+    expect(screen.getByLabelText('Step through the fields that need you')).toHaveTextContent('2/2');
+  });
+
   it('fetches the resume file once, however often Autofill is pressed', async () => {
     const plan: PagePlan = { fields: [field('w1', 'First name', { purpose: 'first_name', value: 'Ada', source: 'details', group: 'details' })], next: null, errors: 0 };
     const { calls } = fakeBackground({ job, info: { hasForm: true }, frames: formPageFrames(plan) });

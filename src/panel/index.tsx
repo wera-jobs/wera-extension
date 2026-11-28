@@ -53,7 +53,9 @@ async function rememberTabOpen(tabId: number, open: boolean): Promise<void> {
 /** Messages the background sends the panel. */
 type PanelMessage =
   | { type: 'wera:panel-show'; tabId: number; open?: boolean; fill?: boolean; formFrame?: boolean }
-  | { type: 'wera:panel-toggle' };
+  | { type: 'wera:panel-toggle' }
+  /** Alt+Shift+J: the next field that needs the person (#276). */
+  | { type: 'wera:panel-step' };
 
 /**
  * Tailwind registers some of its variables with @property, which a shadow
@@ -273,6 +275,8 @@ function mount(handle: PageHandle, first: { tabId: number; open?: boolean; fill?
     if (msg?.type === 'wera:panel-show') {
       show = { ...show, tabId: msg.tabId, opens: show.opens + (msg.open ? 1 : 0), fills: show.fills + (msg.fill ? 1 : 0), formFrames: show.formFrames + (msg.formFrame ? 1 : 0) };
       render();
+    } else if (msg?.type === 'wera:panel-step') {
+      window.dispatchEvent(new CustomEvent('wera:step'));
     } else if (msg?.type === 'wera:panel-toggle') {
       show = { ...show, toggles: show.toggles + 1 };
       render();

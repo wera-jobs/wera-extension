@@ -71,6 +71,18 @@
         "default": "Alt+Shift+F"
       },
       "description": "Fill this application"
+    },
+    "next-needs": {
+      "suggested_key": {
+        "default": "Alt+Shift+J"
+      },
+      "description": "Go to the next field that needs you"
+    },
+    "next-queued": {
+      "suggested_key": {
+        "default": "Alt+Shift+N"
+      },
+      "description": "Go to the next application in the queue that is ready"
     }
   }
 }
