@@ -10,9 +10,11 @@ let chain: Promise<unknown> = Promise.resolve();
 /** Runs fn on the queue as it is now and keeps what it returns; one at a time. */
 export function mutate<T = void>(fn: (items: QueueItem[]) => { items: QueueItem[]; result?: T } | QueueItem[]): Promise<T | undefined> {
   const run = chain.then(async () => {
-    const out = fn(await loadQueue());
+    const before = await loadQueue();
+    const out = fn(before);
     const { items, result } = Array.isArray(out) ? { items: out, result: undefined } : out;
-    await chrome.storage.local.set({ [QUEUE_KEY]: items });
+    // Nothing changed (the same list back): no write, so a storage listener never sees a change that isn't one.
+    if (items !== before) await chrome.storage.local.set({ [QUEUE_KEY]: items });
     return result;
   });
   chain = run.catch(() => {});
@@ -46,6 +48,7 @@ async function pass(): Promise<void> {
   const claimed = (await mutate<QueueItem[]>((items) => {
     const now = Date.now();
     const { open, stale } = queuePlan(items, now);
+    if (!open.length && !stale.length) return { items, result: [] };
     const ids = new Set(open.map((i) => i.id));
     const gone = new Set(stale.map((i) => i.id));
     return {
@@ -130,6 +133,12 @@ function armTimer(items: QueueItem[]) {
 }
 
 export function watchQueue(): void {
+  // Items lined up some other way (an older version's queue, another window): a pass picks them up.
+  // A pass that opens nothing writes nothing, so this never loops.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    const now = changes[QUEUE_KEY]?.newValue as QueueItem[] | undefined;
+    if (area === 'local' && now?.some((i) => i.status === 'waiting')) void pumpQueue();
+  });
   chrome.alarms?.onAlarm?.addListener((a) => {
     if (a.name === ALARM) void pumpQueue();
   });
