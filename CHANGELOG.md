@@ -22,7 +22,6 @@
 * **queue:** fill in background tabs, one change at a time, and hear every submit ([e6e4c31](https://github.com/wera-jobs/wera-extension/commit/e6e4c3121b54fa94d67e5440bde4e4ae2b45d994))
 * **queue:** pick up items lined up any other way, without a write loop ([15e57c6](https://github.com/wera-jobs/wera-extension/commit/15e57c65fdb9fe4c5af2f481e5710dbfffe0cd49)), closes [#270](https://github.com/wera-jobs/wera-extension/issues/270)
 * **rules:** safe patterns, switches that never stick, and the badges switch ([acb85f0](https://github.com/wera-jobs/wera-extension/commit/acb85f00fe338f958d8f40d72ef3bc2bd3a71369)), closes [#267](https://github.com/wera-jobs/wera-extension/issues/267)
-* the second Nov 28 batch: safer passwords, a queue that fills, undo and a keyboard flow ([94f76ec](https://github.com/wera-jobs/wera-extension/commit/94f76ec656662e70d805ead18f7f23906bf47d81))
 * **vault:** a password per job site, sent only to that site's account form ([0effca9](https://github.com/wera-jobs/wera-extension/commit/0effca99b0fcf3825a4c05651d3a88777fe4de23)), closes [#265](https://github.com/wera-jobs/wera-extension/issues/265)
 
 ## [0.22.0](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.21.0...wera-extension-v0.22.0) (2026-11-28)
