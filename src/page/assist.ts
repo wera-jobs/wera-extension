@@ -578,12 +578,14 @@ export function startAssist(doc: Document): () => void {
     }, 200);
   };
   /** The quick-insert picker for the box the person is in, from the keyboard (#276). */
-  const quickInsertHere = (target: HTMLElement) => {
+  const quickInsertHere = (target: HTMLElement, beforeOpen?: () => void) => {
     const rich = target.closest?.<HTMLElement>('[contenteditable="true"], [contenteditable=""], [role="textbox"]');
     const box = rich && isRichText(rich) ? rich : target;
     if (!(box instanceof HTMLInputElement || box instanceof HTMLTextAreaElement || isRichText(box))) return false;
+    if (box instanceof HTMLInputElement && box.type === 'password') return false;
     const f = collectFields(doc, undefined, true).find((x) => x.el === box);
     if (!f || f.trap) return false;
+    beforeOpen?.();
     window.clearTimeout(hideTimer);
     field = f;
     void openQuickFill(true);
@@ -594,12 +596,11 @@ export function startAssist(doc: Document): () => void {
     // Alt+Shift+I in any box: insert a detail, past job, skill or saved answer at the cursor.
     if (e.altKey && e.shiftKey && e.code === 'KeyI' && !pop && e.target instanceof HTMLElement && quickInsertHere(e.target)) e.preventDefault();
   };
-  // Typing "/wera" in a box opens the same picker, and the "/wera" goes away.
+  // Typing "/wera" in a box opens the same picker, and the "/wera" goes away (only on eligible inputs).
   const onInput = (e: Event) => {
     const t = e.target as HTMLElement | null;
     if (!(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) || !t.value.endsWith('/wera') || pop) return;
-    insertText(t, t.value.slice(0, -5));
-    quickInsertHere(t);
+    quickInsertHere(t, () => insertText(t, t.value.slice(0, -5)));
   };
   const onMove = () => place();
   // A click anywhere else on the page closes the draft.

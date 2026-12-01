@@ -64,7 +64,7 @@ const ONLY_THEIRS = /pronounc/i;
 
 /** Fields worth asking the AI about: empty, not answered by anything Wera knows, and not the user's to answer. */
 export function needsSuggestion(r: Row): boolean {
-  return !r.trap && !r.abroad && !ONLY_THEIRS.test(r.label) && r.label.trim() !== '' && r.value === '' && r.current === '' && r.entry == null && !(r.purpose && NOT_FOR_AI.has(r.purpose))
+  return !r.never && !r.trap && !r.abroad && !ONLY_THEIRS.test(r.label) && r.label.trim() !== '' && r.value === '' && r.current === '' && r.entry == null && !(r.purpose && NOT_FOR_AI.has(r.purpose))
     && (r.group === 'details' || r.group === 'other' || (r.group === 'questions' && r.kind !== 'textarea'))
     && r.kind !== 'file' && r.kind !== 'checkbox';
 }
@@ -74,7 +74,7 @@ const CATCH_ALL = /^(additional|other|further) (information|info|comments|detail
 
 /** Open questions Wera drafts an answer for: an empty text area asking something (not the cover letter). */
 export function needsDraft(r: Row): boolean {
-  return !r.trap && !r.ownWords && !ONLY_THEIRS.test(r.label) && r.group === 'questions' && r.kind === 'textarea' && r.purpose === 'question' && r.value === '' && r.current === ''
+  return !r.never && !r.trap && !r.ownWords && !ONLY_THEIRS.test(r.label) && r.group === 'questions' && r.kind === 'textarea' && r.purpose === 'question' && r.value === '' && r.current === ''
     && r.label.trim().length >= 8 && (r.required || !CATCH_ALL.test(r.label.trim()));
 }
 
@@ -84,7 +84,7 @@ export function needsDraft(r: Row): boolean {
  * cover letter by name (not Lever's "Additional information").
  */
 export function needsLetter(r: Row): boolean {
-  return r.purpose === 'cover_letter' && (r.kind === 'file' || r.kind === 'textarea') && r.value === '' && r.current === ''
+  return !r.never && r.purpose === 'cover_letter' && (r.kind === 'file' || r.kind === 'textarea') && r.value === '' && r.current === ''
     && (r.required || /cover\s*letter|motivation(al)?\s*letter|letter of (motivation|interest)/i.test(r.label));
 }
 

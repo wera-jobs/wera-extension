@@ -203,6 +203,14 @@ describe('the Wera button', () => {
     filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     expect(why.value).toBe('At Globex');
   });
+
+  it('leaves /wera untouched inside password fields (#283)', () => {
+    document.body.innerHTML = '<form><label for="pw">Password</label><input id="pw" type="password"></form>';
+    const pw = document.querySelector<HTMLInputElement>('#pw')!;
+    pw.value = 'mysecret/wera';
+    pw.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(pw.value).toBe('mysecret/wera');
+  });
 });
 
 describe('quick insert from the keyboard (#276)', () => {

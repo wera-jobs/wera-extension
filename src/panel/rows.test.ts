@@ -88,6 +88,12 @@ describe('traps', () => {
     expect(needsDraft(open({ ownWords: true }))).toBe(false);
   });
 
+  it('skips AI suggestion, drafting, and cover letter on never-fill rows (#282)', () => {
+    expect(needsDraft(open({ never: true }))).toBe(false);
+    expect(needsSuggestion(open({ kind: 'text', group: 'other', purpose: null, never: true }))).toBe(false);
+    expect(needsLetter(row({ purpose: 'cover_letter', group: 'documents', kind: 'file', label: 'Cover Letter', never: true }))).toBe(false);
+  });
+
   it('takes a bare number for no answer to an open question', () => {
     expect(readsLikeAnswer(open({}), '0')).toBe(false);
     expect(readsLikeAnswer(open({}), ' 42. ')).toBe(false);

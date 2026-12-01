@@ -64,17 +64,18 @@ const chips = (list: string[], tone: string) => (
  */
 export function TailoredLine({ score, api }: { score: TailoredScore | null; api?: WeraApi }) {
   const [open, setOpen] = useState(false);
-  const [pages, setPages] = useState<string[] | null>(null);
+  const [previewState, setPreviewState] = useState<{ doc: unknown; pages: string[] } | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [failed, setFailed] = useState('');
   if (!score || (!score.fit && !score.keywords)) return null;
+  const pages = previewState?.doc === score.doc ? previewState.pages : null;
   const more = score.added.length > 0 || score.missing.length > 0 || score.notes.length > 0 || !!api;
   const preview = async () => {
     if (!api) return;
     setPreviewing(true);
     setFailed('');
     try {
-      setPages((await api.previewResume(score.doc)).pages);
+      setPreviewState({ doc: score.doc, pages: (await api.previewResume(score.doc)).pages });
     } catch (e) {
       log.warn('tailor', 'previewing the tailored resume failed', e);
       setFailed("Couldn't show the preview. Open it in Wera instead.");
