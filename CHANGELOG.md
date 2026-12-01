@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.23.1](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.23.0...wera-extension-v0.23.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* Chrome Web Store pre-submission fixes ([#281](https://github.com/wera-jobs/wera-extension/issues/281)-[#284](https://github.com/wera-jobs/wera-extension/issues/284)) ([#285](https://github.com/wera-jobs/wera-extension/issues/285)) ([de05dc2](https://github.com/wera-jobs/wera-extension/commit/de05dc2d810641008b10689a0d23fbc797e25122))
+* promote Chrome Web Store pre-submission fixes to main ([275809d](https://github.com/wera-jobs/wera-extension/commit/275809d357c5b6d0994b67ee9d7693bd703552d6))
+
 ## [0.23.0](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.22.0...wera-extension-v0.23.0) (2026-11-28)
 
 
