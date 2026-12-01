@@ -58,6 +58,8 @@ submit.
   including forms embedded in another site's frame.
 - **contextMenus:** adds "Fill this application with Wera" to the right-click
   menu.
+- **alarms:** wakes the background service worker after a timeout to recover a
+  queued application that did not report back.
 - **Host permissions (all sites):** companies host their applications on
   their own domains and on hundreds of applicant systems, often inside
   frames, so Wera cannot know the site in advance. On every other page a

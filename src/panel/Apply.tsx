@@ -480,9 +480,16 @@ function AccountHelp({ api }: { api: WeraApi }) {
       setPassword(await rpc<string>({ type: 'wera:vault', op: 'get', site: at.host }));
     }, () => setSite(''));
   }, []);
-  const vault = async (op: 'set' | 'generate', value?: string) => {
-    setPassword(await rpc<string>({ type: 'wera:vault', op, site, password: value }));
-    setReplacing(false);
+  const vault = async (op: 'set' | 'generate', value?: string): Promise<boolean> => {
+    setDone('');
+    try {
+      setPassword(await rpc<string>({ type: 'wera:vault', op, site, password: value }));
+      setReplacing(false);
+      return true;
+    } catch (e) {
+      setDone(describeError(e, "Couldn't save the password"));
+      return false;
+    }
   };
   const fill = async () => {
     setBusy(true);
@@ -507,7 +514,7 @@ function AccountHelp({ api }: { api: WeraApi }) {
       <div className="flex gap-1.5">
         <input type="password" aria-label="Your password for this site" placeholder="Or type your own" value={typed} onChange={(e) => setTyped(e.target.value)}
           className="min-w-0 flex-1 rounded-md border border-border bg-surface-2 px-2 py-1 text-xs text-text" />
-        <Button className="px-2 py-1" onClick={() => { if (typed.length >= 8) void vault('set', typed).then(() => setTyped('')); }}>Keep</Button>
+        <Button className="px-2 py-1" onClick={() => { if (typed.length >= 8) void vault('set', typed).then((ok) => { if (ok) setTyped(''); }); }}>Keep</Button>
       </div>
     </div>
   );
@@ -585,10 +592,11 @@ function Stepper({ rows }: { rows: Row[] }) {
     return () => window.removeEventListener('wera:step', onStep);
   }, [go]);
   if (rows.length < 2) return null;
+  const shown = at >= 0 && at < rows.length ? at + 1 : '–';
   return (
     <span className="inline-flex items-center gap-1 text-[11px] text-muted" aria-label="Step through the fields that need you">
       <button type="button" className="rounded px-1 hover:bg-surface-2 hover:text-text" aria-label="Previous field that needs you" onClick={() => go(-1)}>‹</button>
-      <span className="font-mono">{at < 0 ? '–' : at + 1}/{rows.length}</span>
+      <span className="font-mono">{shown}/{rows.length}</span>
       <button type="button" className="rounded px-1 hover:bg-surface-2 hover:text-text" aria-label="Next field that needs you" title="Next (Alt+Shift+J)" onClick={() => go(1)}>›</button>
     </span>
   );

@@ -423,7 +423,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     const waiting: Row[] = [];
     rows.forEach((r, i) => {
       const f = followUpOf(rows, i);
-      if (!f || r.value !== '' || r.current !== '' || r.trap) return;
+      if (!f || r.value !== '' || r.current !== '' || r.trap || r.never) return;
       if (f.applies) ask.push({ ...r, asked: `${f.question.label} ${f.said}. ${r.label}` });
       else if (f.applies === null) waiting.push({ ...r, note: `depends on "${f.question.label.slice(0, 60)}": answer that first` });
       else if (r.required && (r.kind === 'text' || r.kind === 'textarea')) moot.push({ ...r, value: 'N/A', source: 'details', note: `does not apply: you answered "${f.said}"`, checked: true });

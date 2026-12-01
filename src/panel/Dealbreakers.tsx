@@ -62,16 +62,18 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(und
  * city), or other recent applications at this company (many employers wait months between them).
  */
 export function AppliedBefore({ api, company, title, jobId }: { api: WeraApi | null; company: string; title: string; jobId: number | null }) {
-  const [list, setList] = useState<CompanyApplication[]>([]);
+  const key = `${company}|${title}|${jobId ?? ''}`;
+  const [state, setState] = useState<{ key: string; list: CompanyApplication[] }>({ key: '', list: [] });
   useEffect(() => {
     if (!api || !company) return;
     let gone = false;
-    void api.jobHistory(company, title, jobId).then((l) => !gone && setList(l), () => {});
+    void api.jobHistory(company, title, jobId).then((l) => !gone && setState({ key, list: l }), () => {});
     return () => {
       gone = true;
     };
-  }, [api, company, title, jobId]);
-  if (!api || !list.length) return null;
+  }, [api, company, title, jobId, key]);
+  const list = state.key === key ? state.list : [];
+  if (!api || !company || !list.length) return null;
   const same = list.filter((a) => a.same_role);
   const rejected = list.find((a) => a.status === 'rejected');
   return (
