@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.0](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.23.1...wera-extension-v0.24.0) (2026-12-03)
+
+
+### Features
+
+* autofill intelligence, duplicate resume guard, external job clipper, and LinkedIn job view ([#298](https://github.com/wera-jobs/wera-extension/issues/298)) ([de8299b](https://github.com/wera-jobs/wera-extension/commit/de8299b58372f907a50be8a074ab01f587599554))
+
 ## [0.23.1](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.23.0...wera-extension-v0.23.1) (2026-12-01)
 
 
