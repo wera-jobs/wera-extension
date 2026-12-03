@@ -122,10 +122,12 @@ export function parseDate(value: string): Date | null {
   m = /^(\d{1,2})\/(\d{4})$/.exec(t);
   if (m) return new Date(Number(m[2]), Number(m[1]) - 1, 1);
   m = /^([a-z]+)\.? (\d{1,2}),? (\d{4})$/i.exec(t);
-  let month = m ? MONTHS.findIndex((x) => x.startsWith(m![1]!.toLowerCase().slice(0, 3))) : -1;
+  const mon1 = m?.[1]?.toLowerCase().slice(0, 3) ?? '';
+  let month = mon1 ? MONTHS.findIndex((x) => x.startsWith(mon1)) : -1;
   if (m && month >= 0) return new Date(Number(m[3]), month, Number(m[2]));
   m = /^([a-z]+)\.? (\d{4})$/i.exec(t);
-  month = m ? MONTHS.findIndex((x) => x.startsWith(m![1]!.toLowerCase().slice(0, 3))) : -1;
+  const mon2 = m?.[1]?.toLowerCase().slice(0, 3) ?? '';
+  month = mon2 ? MONTHS.findIndex((x) => x.startsWith(mon2)) : -1;
   if (m && month >= 0) return new Date(Number(m[2]), month, 1);
   return null;
 }

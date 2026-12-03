@@ -37,6 +37,9 @@ function matchesCrossOriginJob(url: string, title: string, job: WeraJob): boolea
   return hay.includes(company);
 }
 
+/** Multi-job boards where one tab clicks across dozens of distinct roles on the same origin. */
+const MULTI_JOB_BOARD = /(^|\.)(linkedin\.com|indeed\.[a-z.]+|glassdoor\.[a-z.]+|ziprecruiter\.com|monster\.com|wellfound\.com)$/i;
+
 /**
  * The job a tab is on: by its address, else by the page it came from on
  * the same site (the posting whose Apply button led here), else the one
@@ -46,26 +49,30 @@ function matchesCrossOriginJob(url: string, title: string, job: WeraJob): boolea
  */
 export async function resolveJob(api: WeraApi, tabId: number, url: string, title = '', referrer = ''): Promise<WeraJob | null> {
   const origin = originOf(url);
+  const host = hostOf(url);
+  const isBoard = MULTI_JOB_BOARD.test(host);
   let job = await api.lookup(url).then((r) => r.job).catch(() => null);
-  if (!job && referrer && referrer !== url && originOf(referrer) === origin) job = await api.lookup(referrer).then((r) => r.job).catch(() => null);
+  if (!job && !isBoard && referrer && referrer !== url && originOf(referrer) === origin) job = await api.lookup(referrer).then((r) => r.job).catch(() => null);
   if (!job) {
     const remembered = await tabJob(tabId, origin);
-    if (remembered) job = await api.job(remembered).catch(() => null);
+    const cand = remembered ? await api.job(remembered).catch(() => null) : null;
+    // On multi-job boards (LinkedIn, Indeed, Glassdoor), never leak Job A onto Job B across SPA clicks (#296).
+    if (cand && (!isBoard || (!!title && sameRole(title, cand.title)))) job = cand;
   }
   if (!job) {
     const h = await tabHandoff(tabId);
     const handed = h ? await api.job(h.jobId).catch(() => null) : null;
     if (handed && (!title || sameRole(title, handed.title))) job = handed;
   }
-  if (!job && origin) {
-    const flow = await loadFlow(tabId, hostOf(url));
+  if (!job && origin && !isBoard) {
+    const flow = await loadFlow(tabId, host);
     if (flow?.jobId) job = await api.job(flow.jobId).catch(() => null);
   }
-  if (!job && referrer && referrer !== url && originOf(referrer) !== origin) {
+  if (!job && !isBoard && referrer && referrer !== url && originOf(referrer) !== origin) {
     const fromRef = await api.lookup(referrer).then((r) => r.job).catch(() => null);
     if (fromRef && matchesCrossOriginJob(url, title, fromRef)) job = fromRef;
   }
-  if (!job) {
+  if (!job && !isBoard) {
     const recent = await recentTabJob(tabId);
     const cand = recent ? await api.job(recent).catch(() => null) : null;
     if (cand && matchesCrossOriginJob(url, title, cand)) job = cand;
@@ -236,9 +243,9 @@ async function scoreBoardCards(api: WeraApi, items: BadgeQuery[]): Promise<Badge
     else todo.push(item);
   }
   if (!todo.length) return out;
-  // One request for all the cards (older servers: one each), and one for the person's recent applications.
+  // One request for all the cards (older servers: one each), with (company, title) hints for ATS catalog cross-matching.
   const [found, history] = await Promise.all([
-    api.lookupMany(todo.map((i) => i.url)).catch(() => todo.map(() => null)),
+    api.lookupMany(todo.map((i) => i.url), todo.map((i) => ({ company: i.company, title: i.title }))).catch(() => todo.map(() => null)),
     recentApplications(api),
   ]);
   todo.forEach((item, i) => {

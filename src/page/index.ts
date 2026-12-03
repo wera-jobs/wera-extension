@@ -5,6 +5,7 @@
 // marks the job applied. Nothing leaves the page unless Wera is on it.
 import { findApply, isNotJobSite, jobSummary, pageDocument, pageKind, type PageKind } from '../content/detect';
 import { watchBoardBadges } from '../content/boardBadges';
+import { watchLinkedInCard } from '../content/linkedinCard';
 import { isJobSearchUrl } from '../content/urls';
 import { readJobPosting } from '../content/jsonld';
 import { ENTRY_PURPOSES } from '../content/entries';
@@ -256,10 +257,30 @@ if (typeof window !== 'undefined' && !window.__weraPage && typeof chrome !== 'un
   // The first look waits for the kept rules (a storage read): a form is never read without the server's site fixes.
   void loadRemoteRules().finally(() => watchForJobs(document));
   startAssist(document);
-  // Board badges, unless the server switched them off everywhere (#267).
-  if (window === window.top && isJobSearchUrl(location.href)) {
+  // Board badges & LinkedIn inline detail card, kept reactive across SPA navigations (#267, #296).
+  if (window === window.top) {
+    let stopBadges: (() => void) | null = null;
+    let stopLiCard: (() => void) | null = null;
+    const syncBoardUi = () => {
+      const enabled = remoteRules()?.switches?.boardBadges !== false;
+      const onSearch = isJobSearchUrl(location.href);
+      if (enabled && onSearch && !stopBadges) stopBadges = watchBoardBadges(document);
+      else if ((!enabled || !onSearch) && stopBadges) { stopBadges(); stopBadges = null; }
+      const onLinkedIn = /(^|\.)linkedin\.com$/i.test(location.hostname) && location.pathname.startsWith('/jobs/');
+      if (enabled && onLinkedIn && !stopLiCard) stopLiCard = watchLinkedInCard(document);
+      else if ((!enabled || !onLinkedIn) && stopLiCard) { stopLiCard(); stopLiCard = null; }
+    };
     void loadRemoteRules().then(() => {
-      if (remoteRules()?.switches?.boardBadges !== false) watchBoardBadges(document);
+      syncBoardUi();
+      let lastHref = location.href;
+      const navObs = new MutationObserver(() => {
+        if (location.href !== lastHref) {
+          lastHref = location.href;
+          syncBoardUi();
+        }
+      });
+      if (document.body) navObs.observe(document.body, { childList: true, subtree: true });
+      window.addEventListener('popstate', syncBoardUi);
     });
   }
 }
