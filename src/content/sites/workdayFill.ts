@@ -7,6 +7,7 @@ import type { FieldPurpose } from '../../shared/types';
 import { isHidden, isWorkdayPrompt, listboxValue, promptChoice, type Field, type Option } from '../fields';
 import { focusField, setNativeValue, wait } from '../fill';
 import { matchOption, searchText } from '../match';
+import { parseDate } from '../values';
 import { norm } from '../places';
 
 type Hit = Option & { node: HTMLElement };
@@ -151,10 +152,21 @@ function search(input: HTMLInputElement, term: string) {
   key(input, 'Enter');
 }
 
-/** The most telling word of a value ("Company Website" -> "website"), to search with when the whole value finds nothing. */
-function keyword(value: string): string {
-  const words = norm(value).split(' ').filter((w) => w.length >= 4 && !/^(and|the|with|from|university|college|school|institute)$/.test(w));
-  return words.sort((a, b) => b.length - a.length)[0] ?? '';
+const GENERIC_PROMPT_WORDS = /^(and|the|with|from|university|college|school|institute|technology|state|california|science|polytechnic|international|american)$/;
+
+/** The most telling words of a value, skipping generic university words, to search when the whole value finds nothing. */
+function promptKeywords(value: string, purpose: FieldPurpose | null): string[] {
+  const out: string[] = [];
+  if (purpose === 'school' || purpose === 'edu_school') {
+    const plain = value.trim().replace(/^the\s+/i, '').replace(/,.*$/, '').trim();
+    if (/\s+at\s+/i.test(plain)) out.push(plain.replace(/\s+at\s+/i, ' - '));
+    const campus = /\s+(?:at|-|–|,)\s+/i.test(plain) ? plain.split(/\s+(?:at|-|–|,)\s+/i).slice(-1)[0]!.trim() : '';
+    if (campus.length >= 3) out.push(campus);
+  }
+  const words = norm(value).split(' ').filter((w) => w.length >= 4 && !GENERIC_PROMPT_WORDS.test(w));
+  const longest = [...words].sort((a, b) => b.length - a.length)[0];
+  if (longest) out.push(longest);
+  return out;
 }
 
 /**
@@ -168,8 +180,8 @@ async function prompt(input0: HTMLInputElement, value: string, purpose: FieldPur
   if (chosen && matchOption(chosen.split(' | ').map((l) => ({ label: l, value: l })), value, purpose)) return chosen;
   const path = value.split('>').map((s) => s.trim()).filter(Boolean);
   const want = path[path.length - 1] ?? value;
-  // A category path is browsed from the full list; a value is searched, then by its most telling word.
-  const terms = path.length > 1 ? [''] : [...new Set([searchText(want, purpose), keyword(want)].filter(Boolean))];
+  // A category path is browsed from the full list; a value is searched, then by its telling words / dash variants.
+  const terms = path.length > 1 ? [''] : [...new Set([searchText(want, purpose), ...promptKeywords(want, purpose)].filter(Boolean))];
   const picked = (label: string) => norm(promptChoice(liveInput(input0))).includes(norm(label));
   for (const term of terms) {
     search(liveInput(input0), term);
@@ -231,7 +243,14 @@ export function datePartValue(el: HTMLElement, value: string): string | null {
     ?? (el.getAttribute('role') === 'spinbutton' ? /\b(month|day|year)\b/i.exec(el.getAttribute('aria-label') ?? '')?.[1]?.toLowerCase() : undefined);
   if (!part) return null;
   const m = /^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/.exec(value.trim());
-  if (!m) return /^\d{1,4}$/.test(value.trim()) ? value.trim() : null; // already one part (a block's month or year)
+  if (!m) {
+    if (/^\d{1,4}$/.test(value.trim())) return value.trim();
+    const parsed = parseDate(value);
+    if (!parsed) return null;
+    if (part === 'year') return String(parsed.getFullYear());
+    if (part === 'month') return String(parsed.getMonth() + 1).padStart(2, '0');
+    return String(parsed.getDate()).padStart(2, '0');
+  }
   const [, y, mo, d] = m;
   if (part === 'year') return y!;
   if (part === 'month') return mo ? mo.padStart(2, '0') : null;

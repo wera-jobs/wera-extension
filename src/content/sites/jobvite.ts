@@ -4,7 +4,7 @@
 // (e.g. Nutanix) also show a Data Consent step for country and language
 // before the application form.
 import { collectFields, isHidden, type Field } from '../fields';
-import type { Site } from './index';
+import type { Site } from './types';
 
 function attachment(f: Field): string {
   const at = /^file-input-(\d+)$/.exec(f.el.id)?.[1];

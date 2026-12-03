@@ -316,8 +316,11 @@ export class WeraApi {
     return this.call<{ user: WeraUser }>('/api/auth/me');
   }
 
-  lookup(url: string) {
-    return this.call<{ job: WeraJob | null }>(`/api/ext/jobs/lookup?url=${encodeURIComponent(url)}`);
+  lookup(url: string, hint?: { company?: string; title?: string }) {
+    const q = new URLSearchParams({ url });
+    if (hint?.company) q.set('company', hint.company);
+    if (hint?.title) q.set('title', hint.title);
+    return this.call<{ job: WeraJob | null }>(`/api/ext/jobs/lookup?${q.toString()}`);
   }
 
   /** The user's job for each address, in order (null where Wera has none): one request for a board's cards. */
@@ -338,12 +341,13 @@ export class WeraApi {
     }
   }
 
-  async lookupMany(urls: string[]): Promise<(WeraJob | null)[]> {
+  async lookupMany(urls: string[], hints?: { company?: string; title?: string }[]): Promise<(WeraJob | null)[]> {
     try {
-      return (await this.call<{ jobs: (WeraJob | null)[] }>('/api/ext/jobs/lookup-batch', { method: 'POST', body: JSON.stringify({ urls }) })).jobs;
+      const body = hints?.length ? { urls, hints } : { urls };
+      return (await this.call<{ jobs: (WeraJob | null)[] }>('/api/ext/jobs/lookup-batch', { method: 'POST', body: JSON.stringify(body) })).jobs;
     } catch (e) {
       // An older server: one request each.
-      if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return Promise.all(urls.map((u) => this.lookup(u).then((r) => r.job, () => null)));
+      if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return Promise.all(urls.map((u, i) => this.lookup(u, hints?.[i]).then((r) => r.job, () => null)));
       throw e;
     }
   }

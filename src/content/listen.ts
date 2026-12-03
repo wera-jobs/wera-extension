@@ -12,6 +12,7 @@ import { postingTraps, readJobPosting } from './jsonld';
 import { formFrameOrigins } from './frames';
 import { findApply, hasPreFormGate, ownApplicationForm, pageDocument, pageKind } from './detect';
 import { siteFor } from './sites';
+import { linkedInDetailPane, readLinkedInJob } from './sites/linkedin';
 import { pressNext } from './next';
 import { accountPage, fillAccount } from './account';
 import { revert } from './undo';
@@ -29,20 +30,23 @@ function readPage(): PageInfo {
   const url = location.href;
   const site = siteFor(document);
   const shown = pageDocument(document);
+  const liPane = linkedInDetailPane(shown);
+  const liDraft = liPane ? readLinkedInJob(shown, url) : null;
   // What a person cannot read is not read; what it says to AI tools is noted, for the user to see.
   const hidden: string[] = [];
-  const { clean: text, traps } = scrub(mainText(shown, 24000, hidden));
+  const rawText = liDraft?.description ? `${liDraft.title} at ${liDraft.company}\n${liDraft.location}\n${liDraft.salary}\n\n${liDraft.description}` : mainText(shown, 24000, hidden);
+  const { clean: text, traps } = scrub(rawText);
   return {
     url,
-    title: document.title,
+    title: liDraft ? `${liDraft.title} - ${liDraft.company}` : document.title,
     text,
-    draft: readJobPosting(shown, url),
+    draft: liDraft ?? readJobPosting(shown, url),
     traps: uniqueTraps([...traps, ...scrub(hidden.join('\n')).traps, ...postingTraps(shown)]),
     // This frame's own form or pre-form gate (account, consent, location): a careers page around an embedded one leaves it to that frame.
     hasForm: ownApplicationForm(document) || hasPreFormGate(document),
     submitted: looksSubmitted(bodyText(document)),
     frameOrigins: formFrameOrigins(document),
-    jobLike: pageKind(document) !== null,
+    jobLike: !!liDraft || pageKind(document) !== null,
     apply: findApply(shown)?.textContent?.trim().slice(0, 40) || undefined,
     docId: window.__weraDocId,
     site: site?.name,

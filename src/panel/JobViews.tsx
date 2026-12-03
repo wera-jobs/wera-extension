@@ -2,6 +2,7 @@
 // status), Save for a posting, and what Wera did when the site confirmed
 // an application.
 import { AppliedBefore, Dealbreakers } from './Dealbreakers';
+import { localDraftOfPage, readPageDraft } from './ensureJob';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { Ban, Bookmark, ChevronDown, FileText, PartyPopper, Send, Sparkles, X, Zap } from 'lucide-react';
@@ -261,24 +262,26 @@ export function Posting({ api, page, tabId, onUseForm }: { api: WeraApi; page: P
   if (page.loading && !page.info) return <Skeleton className="h-11" />;
   /** The job as the page states it, or as the AI read it from the page. */
   const readDraft = async (): Promise<JobDraft> => {
-    const draft = page.info?.draft ?? page.handle.draft;
-    if (draft) return draft;
-    const got = await api.extract(location.href, document.title, page.info?.text ?? '');
-    if (!got.is_job_posting) throw new Error("Wera doesn't see a job posting on this page");
-    return got;
+    const draft = await readPageDraft(api, page);
+    if (!draft) throw new Error("Wera doesn't see a job posting on this page");
+    return draft;
   };
   const save = async () => page.setJob(await api.addJob(await readDraft()));
   const onSave = async () => {
     setBusy('save');
     setError('');
     try {
-      const draft = await readDraft();
-      // Read by the AI, or missing what names the job: the user checks it first.
-      if (draft.source !== 'page-data' || !draft.title.trim() || !draft.company.trim()) setReview(draft);
-      else page.setJob(await api.addJob(draft));
+      const draft = await readPageDraft(api, page);
+      // Structured page data (JSON-LD or LinkedIn detail pane) with title+company saves in 1 click;
+      // otherwise open the editable ReviewJob form pre-filled from AI or scraped page metadata (#295).
+      if (draft && draft.source === 'page-data' && draft.title.trim() && draft.company.trim()) {
+        page.setJob(await api.addJob(draft));
+      } else {
+        setReview(draft ?? localDraftOfPage(page));
+      }
     } catch (e) {
       log.warn('posting', 'saving the job failed', e);
-      setError(describeError(e, "Couldn't save this job"));
+      setReview(localDraftOfPage(page));
     } finally {
       setBusy('');
     }
@@ -461,8 +464,11 @@ export function Submitted({ api, page }: { api: WeraApi; page: PanelPageState })
     }
   };
   const addApplied = async () => {
-    const draft = page.info?.draft ?? page.handle.draft;
-    if (!draft) return;
+    const draft = page.info?.draft ?? page.handle.draft ?? localDraftOfPage(page);
+    if (!draft.title.trim() || !draft.company.trim()) {
+      setError('Add the job title and company from the panel first to track it.');
+      return;
+    }
     setBusy(true);
     try {
       const added = await api.addJob(draft);
@@ -494,7 +500,7 @@ export function Submitted({ api, page }: { api: WeraApi; page: PanelPageState })
             <>
               <p className="text-sm font-semibold">Applied? Track it in Wera</p>
               <p className="mt-0.5 text-muted">{s.draft ? `${s.draft.title}${s.draft.company ? ` at ${s.draft.company}` : ''} is not in your Wera lists yet.` : 'This job is not in your Wera lists yet.'}</p>
-              {(page.info?.draft ?? page.handle.draft) && <Button className="mt-2" busy={busy} onClick={() => void addApplied()}>Add as applied</Button>}
+              {((page.info?.draft ?? page.handle.draft) || (page.handle.title && page.handle.company)) && <Button className="mt-2" busy={busy} onClick={() => void addApplied()}>Add as applied</Button>}
             </>
           ) : null}
           {error && <div className="mt-2"><Notice tone="bad">{error}</Notice></div>}

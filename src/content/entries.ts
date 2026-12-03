@@ -5,8 +5,8 @@
 // first job, the second...), and the value from the resume's jobs and
 // schools, shaped the way the field takes it.
 import type { EntryPurpose, FieldPurpose, Profile } from '../shared/types';
+import { OR } from '../shared/markers';
 import type { Field } from './fields';
-import { OR } from './values';
 
 export type Section = 'experience' | 'education';
 /** Any block a field may sit in: a job, a school, or a reference / emergency contact (whose details are never the applicant's). */
@@ -147,16 +147,21 @@ const pad = (n: number) => String(n).padStart(2, '0');
  * order for typed ones ("MM/YYYY", "MM/DD/YYYY"), else "MM/YYYY".
  */
 export function shapeDate(f: Field, ym: string | undefined): string {
-  if (!ym || !/^\d{4}(-\d{2})?$/.test(ym)) return '';
+  if (!ym || !/^\d{4}(-\d{2})?(-\d{2})?$/.test(ym)) return '';
   const year = ym.slice(0, 4);
-  const month = ym.length === 7 ? Number(ym.slice(5, 7)) : 0;
+  const month = ym.length >= 7 ? Number(ym.slice(5, 7)) : 0;
   const part = datePart(f);
   if (part === 'year') return year;
   if (part === 'month') {
     if (!month) return '';
     return f.kind === 'select' || f.kind === 'listbox' || f.kind === 'combobox' ? MONTHS[month - 1]! : pad(month);
   }
-  if (f.kind === 'select' || f.kind === 'listbox' || f.kind === 'combobox') return month ? `${MONTHS[month - 1]} ${year}` : year;
+  if (f.kind === 'select' || f.kind === 'listbox' || f.kind === 'combobox') {
+    // If a dropdown's non-placeholder options are all 4-digit years, return just the year.
+    const realOpts = f.options.map((o) => o.label.trim()).filter((l) => l && !/^(select|choose|--)/i.test(l));
+    if (realOpts.length >= 3 && realOpts.every((l) => /^\d{4}$/.test(l))) return year;
+    return month ? `${MONTHS[month - 1]} ${year}` : year;
+  }
   const el = f.el as HTMLInputElement;
   if (el.type === 'month') return `${year}-${pad(month || 1)}`;
   if (el.type === 'date') return `${year}-${pad(month || 1)}-01`;

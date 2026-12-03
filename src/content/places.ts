@@ -13,13 +13,22 @@ export const US_STATES: Record<string, string> = {
   VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming',
 };
 
+export const CA_PROVINCES: Record<string, string> = {
+  AB: 'Alberta', BC: 'British Columbia', MB: 'Manitoba', NB: 'New Brunswick', NL: 'Newfoundland and Labrador',
+  NS: 'Nova Scotia', NT: 'Northwest Territories', NU: 'Nunavut', ON: 'Ontario', PE: 'Prince Edward Island',
+  QC: 'Quebec', SK: 'Saskatchewan', YT: 'Yukon',
+};
+
 /** The United States under the names forms use (normalized: lowercase, no punctuation). */
 export const US_NAMES = ['united states', 'united states of america', 'usa', 'us', 'u s', 'u s a', 'america'];
 
 export const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9+]+/g, ' ').trim();
 
-/** "TX" -> "Texas" (other values as they are). */
-export const stateName = (s: string) => US_STATES[s.trim().toUpperCase()] ?? s.trim();
+/** "TX" -> "Texas", "ON" -> "Ontario" (other values as they are). */
+export const stateName = (s: string) => {
+  const up = s.trim().toUpperCase();
+  return US_STATES[up] ?? CA_PROVINCES[up] ?? s.trim();
+};
 
 // Countries a form may name, each with its other names and its people's word.
 const COUNTRIES: [string, string[]][] = [
@@ -45,6 +54,15 @@ export function countryNamed(name: string): string {
   const n = norm(name);
   if (!n) return '';
   return COUNTRIES.find(([c, other]) => norm(c) === n || other.includes(n))?.[0] ?? '';
+}
+
+/** Normalized aliases for a country name ("United Kingdom" -> ["united kingdom", "uk", "great britain", ...]). */
+export function countryAliases(name: string): string[] {
+  const canonical = countryNamed(name);
+  if (!canonical) return [];
+  const entry = COUNTRIES.find(([c]) => c === canonical);
+  if (!entry) return [norm(canonical)];
+  return [norm(entry[0]), ...entry[1]];
 }
 
 /** Whether two names mean the same country ("US" and "United States of America"). */
