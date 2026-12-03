@@ -30,7 +30,16 @@ function schoolBox(schools: string[], delay = 1500) {
 
 describe('schools in a list that searches a server', () => {
   it('searches the telling words of a name', () => {
-    expect(schoolSearches('The University of Texas at Dallas')).toEqual(['The University of Texas at Dallas', 'University of Texas at Dallas', 'Texas at Dallas', 'Texas Dallas']);
+    expect(schoolSearches('The University of Texas at Dallas')).toEqual([
+      'The University of Texas at Dallas',
+      'University of Texas at Dallas',
+      'University of Texas - Dallas',
+      'University of Texas, Dallas',
+      'Dallas',
+      'University of Texas',
+      'Texas at Dallas',
+      'Texas Dallas',
+    ]);
     expect(schoolSearches('Princeton University')).toEqual(['Princeton University', 'Princeton']);
   });
 

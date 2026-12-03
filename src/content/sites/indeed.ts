@@ -3,7 +3,7 @@
 // input-first-name / input-last-name / input-phone-number ids.
 import type { FieldPurpose } from '../../shared/types';
 import type { Field } from '../fields';
-import type { Site, Step } from './index';
+import type { Site, Step } from './types';
 
 const HOST = /(^|\.)(smartapply|apply)\.indeed\.com$/i;
 

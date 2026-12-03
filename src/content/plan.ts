@@ -5,7 +5,7 @@
 import { gateOf } from './gate';
 import { startHasPassed } from '../shared/dates';
 import type { Applicant, FieldGroup, FieldPlan, FieldPurpose, FieldSnapshot, FillItem, FillResult, KnownAnswer, PagePlan, Profile, ValueSource } from '../shared/types';
-import { countryName, hasCodePicker, parsePhone } from './phone';
+import { hasCodePicker, parsePhone } from './phone';
 import { derivedAnswer } from './derived';
 import { datePart, ENTRY_PURPOSES, entryValue, findAdder, placeEntries, type Placed, type Section } from './entries';
 import { bestAnswer } from '../shared/answers';
@@ -16,7 +16,7 @@ import { SELF_ID } from '../shared/selfId';
 import { classify } from './classify';
 import { rememberBefore } from './undo';
 import { ariaChecked, byId, collectFields, isPressed, isRichText, isWorkdayPrompt, listboxValue, type Field } from './fields';
-import { attachFile, base64ToFile, comboboxChoice, enterValue, mark, setNativeValue, verifyFileUpload, wait } from './fill';
+import { attachFile, base64ToFile, comboboxChoice, enterValue, mark, setNativeValue, uploadedFileName, verifyFileUpload, wait } from './fill';
 import { isPlaceholderOption, matchOption } from './match';
 import { countryAnswer, countryIn, norm, sameCountry, stateName } from './places';
 import { choicesOf, firstChoice, OR, valueFor } from './values';
@@ -51,7 +51,7 @@ export function currentValue(f: Field): string {
     case 'listbox':
       return listboxValue(f.el);
     case 'file':
-      return (f.el as HTMLInputElement).files?.[0]?.name ?? '';
+      return uploadedFileName(f.el as HTMLInputElement);
     default:
       return '';
   }
@@ -257,8 +257,8 @@ export function planField(f: Field, a: Applicant | Profile, opts: PlanOptions = 
       plan.note = `your saved start date (${raw}) has passed: update it in Wera`;
       raw = '';
     }
-    // A city picker lists every Dallas: search with the state to pick the right one.
-    if (purpose === 'city' && raw && a.state && (f.kind === 'combobox' || f.kind === 'listbox')) raw = `${raw}, ${a.state}`;
+    // A city picker lists every Dallas: search with the state first, falling back to bare city for city-only lists.
+    if (purpose === 'city' && raw && a.state && (f.kind === 'combobox' || f.kind === 'listbox')) raw = `${raw}, ${a.state}${OR}${raw}`;
     // A state list may want the name ("Texas") where the details have the code.
     if (purpose === 'state' && raw && CHOICE.has(f.kind)) raw = [raw, stateName(raw)].join(' || ');
     // A single-choice language picker wants one language where the details may list several ("English, Spanish").
@@ -345,11 +345,8 @@ function shapePhones(all: Field[], fields: FieldPlan[], a: Applicant) {
   const els = new Map(all.map((f) => [f.id, f.el]));
   const split = fields.some((f) => f.purpose === 'phone_code');
   for (const f of fields) {
-    if (f.source !== 'details') continue;
-    if (f.purpose === 'phone_code') {
-      const name = countryName(phone.region);
-      if (name) f.value = name;
-    } else if (f.purpose === 'phone') {
+    if (f.source !== 'details' && f.source !== 'saved') continue;
+    if (f.purpose === 'phone') {
       const el = els.get(f.id);
       if (split || (el && hasCodePicker(el))) f.value = phone.national;
     }
@@ -368,10 +365,11 @@ function settledAnswers(fields: FieldPlan[], a: Applicant, opts: PlanOptions) {
     if (!['radio', 'buttons', 'select', 'combobox', 'listbox'].includes(f.kind)) continue;
     const yes = f.options.find((o) => /^yes\b/i.test(o.trim()));
     const no = f.options.find((o) => /^no\b/i.test(o.trim()));
-    if (!yes || !no) continue;
+    const lazyDropdown = (f.kind === 'listbox' || f.kind === 'combobox') && f.options.length === 0 && /^(is|are|do|does|did|have|has|will|would|can|were)\b/i.test(f.label.trim());
+    if ((!yes || !no) && !lazyDropdown) continue;
     const d = derivedAnswer(f.label, a, opts);
     if (!d) continue;
-    f.value = d.value === 'Yes' ? yes : no;
+    f.value = d.value === 'Yes' ? (yes ?? 'Yes') : (no ?? 'No');
     f.source = 'profile';
     f.confidence = 'high';
     f.note = `from your details: ${d.why}`;
@@ -536,17 +534,23 @@ async function applyNow(root: ParentNode, items: FillItem[], opts: ApplyOptions,
         } else if (item.value === RESUME) {
           if (opts.resume && f.kind === 'file') {
             const input = f.el as HTMLInputElement;
-            attachFile(input, base64ToFile(opts.resume.base64, opts.resume.name));
-            const check = await verifyFileUpload(input, opts.resume.name);
-            if (check.ok) {
-              res.status = 'filled';
-              res.value = opts.resume.name;
-              // Some systems read the resume and fill the form from it: let that finish first.
-              const reads = doc ? siteFor(doc)?.readsResume : 0;
-              if (reads) await wait(reads);
+            const existing = uploadedFileName(input);
+            if (existing && existing.toLowerCase() === opts.resume.name.toLowerCase()) {
+              res.status = 'already';
+              res.value = existing;
             } else {
-              res.status = 'review';
-              res.note = check.note;
+              attachFile(input, base64ToFile(opts.resume.base64, opts.resume.name));
+              const check = await verifyFileUpload(input, opts.resume.name);
+              if (check.ok) {
+                res.status = 'filled';
+                res.value = opts.resume.name;
+                // Some systems read the resume and fill the form from it: let that finish first.
+                const reads = doc ? siteFor(doc)?.readsResume : 0;
+                if (reads) await wait(reads);
+              } else {
+                res.status = 'review';
+                res.note = check.note;
+              }
             }
           } else {
             res.note = 'no resume to attach';
@@ -558,14 +562,20 @@ async function applyNow(root: ParentNode, items: FillItem[], opts: ApplyOptions,
             res.value = 'cover letter';
           } else if (opts.letterFile && f.kind === 'file') {
             const input = f.el as HTMLInputElement;
-            attachFile(input, base64ToFile(opts.letterFile.base64, opts.letterFile.name));
-            const check = await verifyFileUpload(input, opts.letterFile.name);
-            if (check.ok) {
-              res.status = 'filled';
-              res.value = opts.letterFile.name;
+            const existing = uploadedFileName(input);
+            if (existing && existing.toLowerCase() === opts.letterFile.name.toLowerCase()) {
+              res.status = 'already';
+              res.value = existing;
             } else {
-              res.status = 'review';
-              res.note = check.note;
+              attachFile(input, base64ToFile(opts.letterFile.base64, opts.letterFile.name));
+              const check = await verifyFileUpload(input, opts.letterFile.name);
+              if (check.ok) {
+                res.status = 'filled';
+                res.value = opts.letterFile.name;
+              } else {
+                res.status = 'review';
+                res.note = check.note;
+              }
             }
           } else {
             res.note = 'write your cover letter first';

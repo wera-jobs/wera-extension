@@ -4,7 +4,7 @@
 // the national number alone, and the country code comes from the number,
 // not from where the person lives.
 import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js/min';
-import { norm, US_NAMES } from './places';
+import { countryNamed, norm, US_NAMES } from './places';
 
 export interface Phone {
   /** Digits of the national number, without the country code ("4695550101"). */
@@ -20,7 +20,7 @@ export interface Phone {
 
 /** The ISO code of a country name the details hold ("United States", "Kenya"), or undefined. */
 function regionOf(country: string): CountryCode | undefined {
-  const c = norm(country);
+  const c = norm(countryNamed(country) || country);
   if (!c) return undefined;
   if (US_NAMES.includes(c)) return 'US';
   try {
@@ -68,15 +68,27 @@ export function countryName(region: string): string {
 }
 
 /** Something next to a phone box that picks its country code: a list, a flag button, "+1". */
-const CODE_WIDGET = 'select, [role="combobox"], [aria-haspopup="listbox"], [aria-haspopup="true"], button, .iti__flag-container, .iti__selected-flag';
+const CODE_WIDGET = 'select, [role="combobox"], [aria-haspopup="listbox"], [aria-haspopup="true"], [aria-haspopup="menu"], button, .iti__flag-container, .iti__selected-flag';
+const CODE_HINT = /\+\s?\d{1,4}\b|country|dial|calling code|flag|extension|\bext\b|prefix/i;
 
-/** Whether the phone box shares its block with a country-code picker (Greenhouse's flag list, intl-tel-input). */
+function widgetText(p: HTMLElement): string {
+  const doc = p.ownerDocument;
+  const lbl = p.id ? doc?.querySelector(`label[for="${CSS.escape(p.id)}"]`)?.textContent ?? '' : '';
+  return `${p.textContent ?? ''} ${p.getAttribute('aria-label') ?? ''} ${p.getAttribute('placeholder') ?? ''} ${p.id} ${p.getAttribute('name') ?? ''} ${p.className} ${lbl}`;
+}
+
+/** Whether the phone box shares its block with a country-code picker (Greenhouse's flag list, intl-tel-input) or enforces a 10-digit national mask. */
 export function hasCodePicker(el: HTMLElement): boolean {
+  if (el instanceof HTMLInputElement) {
+    if (el.maxLength === 10) return true;
+    const ph = (el.getAttribute('placeholder') ?? '').trim();
+    if (/^\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}$/.test(ph)) return true;
+  }
   let n: HTMLElement | null = el.parentElement;
-  for (let depth = 0; n && depth < 3; depth++, n = n.parentElement) {
+  for (let depth = 0; n && depth < 5; depth++, n = n.parentElement) {
     const pickers = [...n.querySelectorAll<HTMLElement>(CODE_WIDGET)].filter((p) => p !== el && !p.contains(el));
-    if (pickers.some((p) => /\+\s?\d{1,4}\b|country|dial|calling code|flag/i.test(`${p.textContent ?? ''} ${p.getAttribute('aria-label') ?? ''} ${p.className}`))) return true;
-    if (n.querySelectorAll('input, textarea').length > 3) break; // the whole form, not the phone's block
+    if (pickers.some((p) => CODE_HINT.test(widgetText(p)))) return true;
+    if (n.querySelectorAll('input, textarea').length > 4) break; // the whole form, not the phone's block
   }
   return false;
 }

@@ -223,8 +223,23 @@ async function fillCombobox(el: HTMLInputElement, value: string, purpose: FieldP
   // A long answer ("No, I do not have a disability") is rarely worded the same in the list:
   // look through the whole list first, then search. Each alternative is searched in turn.
   const school = purpose === 'edu_school' || purpose === 'school';
-  // A school is listed under its own name, often worded otherwise: search its telling words too.
-  const searches = [...new Set(alternatives(value).flatMap((alt) => school ? schoolSearches(alt) : [searchText(alt, purpose)]))];
+  const major = purpose === 'edu_major' || purpose === 'major';
+  const degree = purpose === 'edu_degree' || purpose === 'degree';
+  // A school, major, or degree is often worded slightly differently: try smart fallback searches.
+  const searches = [...new Set(alternatives(value).flatMap((alt) => {
+    if (school) return schoolSearches(alt);
+    if (major) {
+      const s = searchText(alt, purpose);
+      const words = s.split(/\s+/).filter((w) => w.length >= 4 && !/^(and|the|with|for|of)$/i.test(w));
+      return [...new Set([s, words[0] ?? ''].filter((x) => x.length >= 3))];
+    }
+    if (degree) {
+      const s = searchText(alt, purpose);
+      const lvl = /\b(master|bachelor|doctor|associate|ph\.?d|mba)\b/i.exec(s)?.[1] ?? '';
+      return [...new Set([s, lvl].filter((x) => x.length >= 3))];
+    }
+    return [searchText(alt, purpose)];
+  }))];
   const prompt = isWorkdayPrompt(el);
   const typedFirst = searches.length === 1 && searches[0]!.length <= 24;
   const control = !prompt ? el.closest<HTMLElement>('[class*="select__control"], [class*="control"]') : null;
@@ -267,13 +282,25 @@ async function fillCombobox(el: HTMLInputElement, value: string, purpose: FieldP
   return null;
 }
 
-/** What to type to find a school: its full name, then without "The" and "University of", then its first telling words. */
+const GENERIC_SCHOOL_WORDS = /^(the|of|at|in|and|for|university|college|institute|school|technology|state|science|polytechnic|international|american|national)$/i;
+
+/**
+ * What to type to find a school: full name, dash/comma normalized variant
+ * ("University of Texas at Arlington" -> "University of Texas - Arlington"),
+ * distinctive campus/last token ("Arlington"), core prefix ("University of Texas"),
+ * and stripped core words.
+ */
 export function schoolSearches(name: string): string[] {
   const full = name.trim();
   const plain = full.replace(/^the\s+/i, '').replace(/,.*$/, '').trim();
+  const dash = /\s+at\s+/i.test(plain) ? plain.replace(/\s+at\s+/i, ' - ') : '';
+  const comma = /\s+at\s+/i.test(plain) ? plain.replace(/\s+at\s+/i, ', ') : '';
+  const prefix = /\s+(?:at|-|–)\s+/i.test(plain) ? plain.split(/\s+(?:at|-|–)\s+/i)[0]!.trim() : '';
+  const campus = /\s+(?:at|-|–|,)\s+/i.test(plain) ? plain.split(/\s+(?:at|-|–|,)\s+/i).slice(-1)[0]!.trim() : '';
   const core = plain.replace(/\b(university|college|institute|school)\s+(of|at)\s+/i, '').replace(/\s+(university|college)$/i, '').trim();
-  const words = core.split(/\s+/).filter((w) => !/^(of|at|the|and|&)$/i.test(w)).slice(0, 2).join(' ');
-  return [...new Set([full, plain, core, words].filter((s) => s.length >= 3))];
+  const words = core.split(/\s+/).filter((w) => !/^(of|at|the|and|&|-|–)$/i.test(w)).slice(0, 2).join(' ');
+  const distinctive = plain.split(/[\s,–-]+/).filter((w) => w.length >= 4 && !GENERIC_SCHOOL_WORDS.test(w)).slice(-1)[0] ?? '';
+  return [...new Set([full, plain, dash, comma, campus, distinctive, prefix, core, words].filter((s) => s.length >= 3))];
 }
 
 /** The text a field's own block shows, without its open list: it changes when a choice is made. */
@@ -346,6 +373,36 @@ export function attachFile(input: HTMLInputElement, file: File) {
 
 const UPLOAD_ERR = /upload|file|format|size|invalid|failed|unsupported|rejected|error|could not|unable/i;
 
+const UPLOAD_BOX = '[data-automation-id^="formField-"], [data-automation-id="file-upload-drop-zone"], [data-automation-id="resumeSection"], fieldset, .field, .application-field, [class*="upload" i], [class*="dropzone" i], [class*="attachment" i]';
+const UPLOAD_ITEM = '[data-automation-id="file-upload-item-name"], [data-automation-id="file-upload-item"], [class*="file-name" i], [class*="filename" i], [class*="attachment-name" i], [data-testid*="file-name" i], .chosen, #resume_filename';
+const FILE_EXT_RE = /\b([a-z0-9][a-z0-9_. -]{1,80}\.(?:pdf|docx?|rtf))\b/i;
+
+/**
+ * Returns the filename of an already-attached file for this file input,
+ * inspecting both `input.files` and ATS DOM attachment pills (Workday,
+ * Greenhouse, iCIMS, Ashby, Lever) so carried-over resumes are not uploaded twice.
+ */
+export function uploadedFileName(input: HTMLInputElement): string {
+  const direct = input.files?.[0]?.name?.trim();
+  if (direct) return direct;
+  const box = input.closest(UPLOAD_BOX) ?? input.parentElement;
+  if (!box) return '';
+  for (const item of box.querySelectorAll<HTMLElement>(UPLOAD_ITEM)) {
+    if (isHidden(item)) continue;
+    const t = (item.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const m = FILE_EXT_RE.exec(t);
+    if (m?.[1]) return m[1];
+    if (item.matches('[data-automation-id="file-upload-item"], [data-automation-id="file-upload-item-name"]') && t) return t.slice(0, 120);
+  }
+  // Fallback: a visible remove/delete/replace control alongside a rendered filename in the upload container.
+  const hasRemove = !!box.querySelector('button[aria-label*="remove" i], button[aria-label*="delete" i], [data-automation-id*="delete" i], [class*="remove" i], [class*="delete" i]');
+  if (hasRemove) {
+    const m = FILE_EXT_RE.exec(box.textContent ?? '');
+    if (m?.[1]) return m[1];
+  }
+  return '';
+}
+
 /**
  * Verifies that an ATS accepted an attached file: no inline upload error
  * appeared, and either input.files still holds the file or the widget shows
@@ -354,7 +411,7 @@ const UPLOAD_ERR = /upload|file|format|size|invalid|failed|unsupported|rejected|
 export async function verifyFileUpload(input: HTMLInputElement, fileName: string, maxWait = 4000): Promise<{ ok: boolean; note?: string }> {
   // Dropzones (React Dropzone, Greenhouse, Ashby, Workday) often clear the input at once and
   // show the file's name, or an error, only when their upload ends: watch for either a while.
-  const box = input.closest('[data-automation-id^="formField-"], [data-automation-id="file-upload-drop-zone"], fieldset, .field, .application-field') ?? input.parentElement;
+  const box = input.closest(UPLOAD_BOX) ?? input.parentElement;
   const rejected = () => {
     if (!box) return false;
     for (const err of box.querySelectorAll<HTMLElement>('[role="alert"], [data-automation-id*="error" i], [class*="error" i]')) {
@@ -365,8 +422,8 @@ export async function verifyFileUpload(input: HTMLInputElement, fileName: string
     return false;
   };
   const shown = () => {
+    if (uploadedFileName(input)) return true;
     if (!box) return false;
-    if (box.querySelector('[data-automation-id="file-upload-item"]')) return true;
     return !!fileName && (box.textContent ?? '').toLowerCase().includes(fileName.toLowerCase());
   };
   const uploading = () => !!box?.querySelector('[role="progressbar"], [aria-busy="true"], [class*="uploading" i], [class*="spinner" i], [class*="progress" i], [class*="loading" i]');
@@ -518,7 +575,7 @@ export async function enterValue(f: Field, purpose: FieldPurpose | null, value: 
     case 'combobox': {
       const el = f.el as HTMLInputElement;
       const shown = comboboxChoice(el);
-      if (shown && (!overwrite || norm(shown) === norm(value))) {
+      if (shown && (!overwrite || alternatives(value).some((alt) => norm(shown) === norm(alt)))) {
         res.status = 'already';
         res.value = shown;
         return;

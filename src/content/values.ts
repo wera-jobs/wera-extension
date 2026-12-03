@@ -3,18 +3,15 @@
 // whether the user worked for this company before), and shaped for the
 // field that takes it (dates for a date box, digits for a number box).
 import type { Applicant, FieldPurpose, Profile } from '../shared/types';
+import { normalizeUrl } from '../shared/details';
+import { firstChoice, OR } from '../shared/markers';
+import { yearsWorked } from '../shared/years';
 import { ENTRY_PURPOSES } from './entries';
+import { countryName, parsePhone } from './phone';
 import { veteranStatus } from '../shared/selfId';
-import { norm, stateName, US_NAMES } from './places';
+import { norm, stateName, US_NAMES, US_STATES } from './places';
 
-/**
- * Values to try in turn, best first: "Dallas, TX || Texas || United
- * States" fits a city box, a list of states or a list of countries.
- * A text box takes the first.
- */
-export const OR = ' || ';
-export const alternatives = (value: string) => value.split(OR).map((v) => v.trim()).filter(Boolean);
-export const firstChoice = (value: string) => alternatives(value)[0] ?? '';
+export { alternatives, firstChoice, OR } from '../shared/markers';
 
 /** The choices a multi-select takes from value: " | " between them, or commas for lists (languages, skills). */
 export function choicesOf(value: string, purpose: FieldPurpose | null): string[] {
@@ -45,8 +42,25 @@ export function valueFor(p: FieldPurpose, a: Applicant | Profile, ctx: ValueCont
       return ((a as Profile).skills ?? []).slice(0, 25).join(', ');
     case 'phone_type':
       return a.phone ? 'Mobile' : '';
-    case 'phone_code':
-      return a.phone ? a.country || 'United States' : '';
+    case 'phone_code': {
+      if (!a.phone) return '';
+      const parsed = parsePhone(a.phone, a.country ?? '');
+      if (parsed) {
+        const name = countryName(parsed.region) || a.country || 'United States';
+        return [...new Set([name, `+${parsed.calling}`].filter(Boolean))].join(OR);
+      }
+      return a.country || 'United States';
+    }
+    case 'linkedin':
+    case 'github':
+    case 'twitter':
+    case 'portfolio':
+      return normalizeUrl(a[p] ?? '', p);
+    case 'years_experience': {
+      if (a.years_experience?.trim()) return a.years_experience.trim();
+      const worked = yearsWorked(a);
+      return worked != null ? String(Math.round(worked)) : '';
+    }
     case 'full_name':
       return [a.first_name, a.last_name].filter(Boolean).join(' ');
     case 'preferred_name':
@@ -96,20 +110,39 @@ export function valueFor(p: FieldPurpose, a: Applicant | Profile, ctx: ValueCont
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 
-/** A date in the value ("2026-11-01", "11/01/2026", "November 1, 2026"), or null ("Immediately", "2 weeks"). */
+/** A date in the value ("2026-11-01", "2026-11", "11/01/2026", "11/2026", "November 1, 2026", "November 2026"), or null. */
 export function parseDate(value: string): Date | null {
   const t = value.trim();
-  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t);
+  let m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(t);
   if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  m = /^(\d{4})[-/](\d{1,2})$/.exec(t);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, 1);
   m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);
   if (m) return new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]));
+  m = /^(\d{1,2})\/(\d{4})$/.exec(t);
+  if (m) return new Date(Number(m[2]), Number(m[1]) - 1, 1);
   m = /^([a-z]+)\.? (\d{1,2}),? (\d{4})$/i.exec(t);
-  const month = m ? MONTHS.findIndex((x) => x.startsWith(m[1]!.toLowerCase().slice(0, 3))) : -1;
+  const mon1 = m?.[1]?.toLowerCase().slice(0, 3) ?? '';
+  let month = mon1 ? MONTHS.findIndex((x) => x.startsWith(mon1)) : -1;
   if (m && month >= 0) return new Date(Number(m[3]), month, Number(m[2]));
+  m = /^([a-z]+)\.? (\d{4})$/i.exec(t);
+  const mon2 = m?.[1]?.toLowerCase().slice(0, 3) ?? '';
+  month = mon2 ? MONTHS.findIndex((x) => x.startsWith(mon2)) : -1;
+  if (m && month >= 0) return new Date(Number(m[2]), month, 1);
   return null;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
+
+function stateAbbr(value: string): string {
+  const t = value.trim();
+  if (t.length === 2 && US_STATES[t.toUpperCase()]) return t.toUpperCase();
+  const n = norm(t);
+  for (const [abbr, name] of Object.entries(US_STATES)) {
+    if (norm(name) === n) return abbr;
+  }
+  return t;
+}
 
 /**
  * The value in the shape the field takes: ISO dates for date inputs, the
@@ -117,24 +150,42 @@ const pad = (n: number) => String(n).padStart(2, '0');
  * ("$120k" becomes 120000). Null when it cannot be entered there.
  */
 export function formatFor(el: HTMLInputElement | HTMLTextAreaElement, value: string, purpose: FieldPurpose | null): string | null {
-  // A job's or school's dates were shaped for this box when planned.
-  if (purpose && ENTRY_PURPOSES.has(purpose)) return value;
   const type = el instanceof HTMLInputElement ? el.type : 'textarea';
+  const inputMode = (el.getAttribute('inputmode') ?? '').toLowerCase();
+  const numericOnly = type === 'number' || inputMode === 'numeric' || inputMode === 'decimal' || (el instanceof HTMLInputElement && /^\[0-9\]\*$/.test(el.getAttribute('pattern') ?? ''));
+  // A job's or school's dates were shaped for this box when planned, except numeric GPA boxes.
+  if (purpose && ENTRY_PURPOSES.has(purpose) && !(purpose === 'edu_gpa' && numericOnly)) return value;
   if (type === 'date' || type === 'month') {
     const d = parseDate(value);
     if (!d) return null;
     return type === 'month' ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}` : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   }
-  if (type === 'number') {
+  if (numericOnly && purpose !== 'phone' && purpose !== 'postal_code') {
     const m = /(\d[\d,]*(?:\.\d+)?)\s*(k)?/i.exec(value);
     if (!m) return null;
     const n = Number(m[1]!.replace(/,/g, '')) * (m[2] ? 1000 : 1);
     return Number.isFinite(n) ? String(n) : null;
   }
+  if (type === 'url') {
+    const u = normalizeUrl(value, purpose);
+    return u || null;
+  }
+  if (purpose === 'state' && el instanceof HTMLInputElement && el.maxLength === 2) {
+    return stateAbbr(value);
+  }
   if (purpose === 'start_date' || purpose === 'graduation_year' || purpose === 'today') {
     const ph = (el.getAttribute('placeholder') ?? '').toLowerCase();
-    const d = /\b(mm|dd)\b.*\byyyy\b/.test(ph) ? parseDate(value) : null;
-    if (d) return ph.indexOf('dd') < ph.indexOf('mm') ? `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}` : `${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${d.getFullYear()}`;
+    const d = /\b(mm|dd|yyyy)\b/.test(ph) ? parseDate(value) : null;
+    if (d) {
+      const sep = ph.includes('-') ? '-' : '/';
+      if (/^yyyy[-/]mm[-/]dd/.test(ph)) return `${d.getFullYear()}${sep}${pad(d.getMonth() + 1)}${sep}${pad(d.getDate())}`;
+      if (/^mm[-/]yyyy/.test(ph)) return `${pad(d.getMonth() + 1)}${sep}${d.getFullYear()}`;
+      if (/\b(mm|dd)\b.*\byyyy\b/.test(ph)) {
+        return ph.indexOf('dd') < ph.indexOf('mm')
+          ? `${pad(d.getDate())}${sep}${pad(d.getMonth() + 1)}${sep}${d.getFullYear()}`
+          : `${pad(d.getMonth() + 1)}${sep}${pad(d.getDate())}${sep}${d.getFullYear()}`;
+      }
+    }
   }
   return value;
 }

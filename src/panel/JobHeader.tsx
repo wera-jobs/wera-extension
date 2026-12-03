@@ -8,7 +8,7 @@ import clsx from 'clsx';
 import { CalendarDays, CircleDollarSign, ExternalLink, FileText, MapPin, Send } from 'lucide-react';
 import type { ApplicationStatus, WeraApi } from '../shared/api';
 import { log } from '../shared/log';
-import { ageWords, OLD_POSTING_DAYS } from '../content/facts';
+import { ageWords, OLD_POSTING_DAYS } from '../shared/facts';
 import { hostOf, originOf, siteOf } from '../shared/url';
 import { postingFacts } from './PostingFacts';
 import { Notice, ScoreRing, Skeleton } from './ui';

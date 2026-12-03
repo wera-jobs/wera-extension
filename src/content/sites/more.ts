@@ -4,7 +4,7 @@
 // (for the panel, the diagnostics and the submit watcher) and add what
 // differs. The rest are recognized by their hosts or their markup; their
 // forms sit behind a sign-in and are read by the general rules once open.
-import type { Site } from './index';
+import type { Site } from './types';
 
 const host = (re: RegExp) => (doc: Document) => re.test(doc.location?.hostname ?? '');
 

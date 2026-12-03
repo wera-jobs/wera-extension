@@ -32,7 +32,7 @@ const RULES: [FieldPurpose, RegExp][] = [
   // "Have you worked at or consulted for GitLab?": the resume says (only when it names this company, see plan.ts).
   ['previously_employed', /(have|did) you (ever )?(previously |formerly |already )?(been )?(work(ed)?|employed|been employed|consulted|interned)\b.{0,40}\b(at|for|by|with)\b|(current|former|previous|past) (employee|employment)|previously (been )?(worked|employed)|ever been employed by|worked (here|for us) before/],
   ['phone_type', /(phone )?device type|phone type|type of phone/],
-  ['phone_code', /(country )?(phone|dialing|calling) code|country code|phone (number )?(country|prefix)|landesvorwahl|indicatif|prefijo|landnummer/],
+  ['phone_code', /(country )?(phone|dial(ing)?|calling) code|country(\/region)? code|phone (number )?(country|prefix|code)|choose (an? )?(country |phone )?(code|extension)|^(country |phone )?extension$|landesvorwahl|indicatif|prefijo|landnummer/],
   ['phone', /phone|mobile|cell\b|telephone|telefon|handynummer|mobilnummer|numero de telephone|portable|celular|movil|telefoonnummer|mobiel/],
   // Before the links: "How did you hear about us? LinkedIn, a friend..." is no LinkedIn profile.
   ['how_heard', /how (did )?you (first |initially )?(hear|heard|find|found|learn|learned|come across)|where (did )?you (first )?(hear|heard|find|found|learn)|referral source|^source\b|how were you referred|hear about (us|this)|wie haben sie von (uns|dieser stelle) erfahren|wie sind sie auf uns aufmerksam|comment avez-vous (connu|entendu parler)|como (nos conociste|te enteraste)|hoe heb je (ons|deze vacature) gevonden|waar heb je deze vacature gezien/],
@@ -186,7 +186,11 @@ function generic(f: Field): FieldPurpose | null {
   // A site's search box asks for words to look up, never a detail ("Search the FSA Website").
   if (f.inputType === 'search' || f.el.getAttribute('role') === 'searchbox' || /^search\b.*\b(site|website|jobs|help|faq|articles)\b|^search$/.test(label)) return null;
   if (f.inputType === 'email') return 'email';
-  if (f.inputType === 'tel') return 'phone';
+  if (f.inputType === 'tel') {
+    const hintText = `${label} ${f.hints.replace(/[_\-.]+/g, ' ').toLowerCase()}`;
+    if (/(country )?(phone|dial(ing)?|calling) code|country(\/region)? code|phone (number )?(country|prefix|code)|choose (an? )?(country |phone )?(code|extension)|^(country |phone )?extension$/.test(hintText)) return 'phone_code';
+    return 'phone';
+  }
   if (f.kind === 'checkbox' && CONSENT.test(label)) return 'consent';
   if (f.kind !== 'text' && f.kind !== 'textarea' && f.kind !== 'file' && ACCEPTS.test(label)) return 'consent';
   // A choice between consenting or not (SMS updates, an AI notetaker): the user's to make.
@@ -213,7 +217,7 @@ function generic(f: Field): FieldPurpose | null {
     for (const [purpose, re] of RULES) {
       if (!re.test(text)) continue;
       if (purpose === 'resume' && f.kind !== 'file' && !/upload|attach|link|url/.test(text)) continue;
-      if (yesNo && !YES_NO_PURPOSES.has(purpose)) break;
+      if (yesNo && !YES_NO_PURPOSES.has(purpose)) continue;
       // A lone tick box is a yes/no ("How did you hear: [x] LinkedIn" is not the LinkedIn URL).
       if (f.kind === 'checkbox' && !YES_NO_PURPOSES.has(purpose) && purpose !== 'consent') break;
       if (essay && purpose !== 'cover_letter' && !SHORT_ANSWERS.has(purpose)) break;

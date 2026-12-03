@@ -3,7 +3,7 @@
 // ("first_name", "school--0", "question_8692471006" for the employer's own).
 import type { FieldPurpose } from '../../shared/types';
 import type { Field } from '../fields';
-import type { Site } from './index';
+import type { Site } from './types';
 
 const NAMES: [RegExp, FieldPurpose | null][] = [
   [/^(job_application\[)?first_name\]?$/, 'first_name'],
@@ -31,6 +31,14 @@ const NAMES: [RegExp, FieldPurpose | null][] = [
 
 function purpose(f: Field): FieldPurpose | null | undefined {
   const key = f.el.id || f.el.getAttribute('name') || '';
+  if (/^country$/.test(key)) {
+    // Greenhouse's phone country-code combobox uses id="country" next to #phone and lists "United States +1".
+    const hasPlus = f.options.some((o) => /\+\d{1,4}\b/.test(o.label));
+    const nearPhone = !!f.el.closest('fieldset, .field, .phone-input, [class*="phone" i]')?.querySelector('#phone, input[name*="phone" i], input[type="tel"]')
+      || !!f.el.parentElement?.parentElement?.querySelector('#phone, input[type="tel"]');
+    if (hasPlus || nearPhone) return 'phone_code';
+    return 'country';
+  }
   for (const [re, p] of NAMES) if (re.test(key)) return p;
   return undefined;
 }

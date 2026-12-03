@@ -6,7 +6,7 @@
 // a footer button; some steps want a Workday account first.
 import type { FieldPurpose } from '../../shared/types';
 import type { Field } from '../fields';
-import type { Site, Step } from './index';
+import type { Site, Step } from './types';
 
 const HOST = /(^|\.)(myworkdayjobs|myworkdaysite)\.com$/i;
 

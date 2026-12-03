@@ -5,7 +5,7 @@
 import { DECLINE, SELF_ID } from '../shared/selfId';
 import type { FieldPurpose } from '../shared/types';
 import type { Option } from './fields';
-import { norm, US_NAMES, US_STATES } from './places';
+import { CA_PROVINCES, countryAliases, norm, US_NAMES, US_STATES } from './places';
 import { alternatives, firstChoice } from './values';
 
 // What the details' self-identification and education answers mean, as forms word them.
@@ -39,27 +39,32 @@ const MEANINGS: Partial<Record<FieldPurpose, [RegExp, RegExp][]>> = {
 };
 
 const LEVELS: [string, RegExp][] = [
-  ['doctorate', /\b(ph\.? ?d|doctor|doctorate|doctoral|d\.?phil|ed\.?d|j\.?d|m\.?d)\b/],
-  ['master', /\b(master|masters|m\.? ?s\.?c?|m\.? ?a|mba|m\.?eng|meng|msn|mph|mfa|graduate degree)\b/],
-  ['bachelor', /\b(bachelor|bachelors|b\.? ?s\.?c?|b\.? ?a|bba|b\.?eng|beng|bsn|b\.?tech|undergraduate|4.year)\b/],
-  ['associate', /\b(associate|associates|a\.? ?s|a\.? ?a|adn|2.year)\b/],
+  ['doctorate', /\b(ph\.? ?d|doctor|doctorate|doctoral|d\.?phil|ed\.?d|j\.?d|m\.?d|pharm\.?d|d\.?d\.?s)\b/],
+  ['master', /\b(master|masters|m\.? ?s\.?(?:c|e|w)?|m\.? ?a|mba|m\.?eng|meng|m\.?e\.|msn|mph|mfa|m\.?p\.?a|m\.?p\.?p|m\.?arch|m\.?com|ll\.?m|graduate degree)\b/],
+  ['bachelor', /\b(bachelor|bachelors|b\.? ?s\.?(?:c|e)?|b\.? ?a|bba|b\.?eng|beng|b\.?e\.|bsn|b\.?tech|b\.?arch|b\.?com|ll\.?b|undergraduate|4.year)\b/],
+  ['associate', /\b(associate|associates|a\.a\.s\.?|aas|a\.s\.?|a\.a\.?|adn|2.year)\b/],
   ['high_school', /high school|secondary|ged|diploma/],
 ];
 
 // Degrees of one level are different degrees: a PhD is no M.D., a Master of Science no M.B.A.
+// Explicit degree prefixes (B.S., M.S., B.A., M.A.) come before field words (business, public health)
+// so "B.S. in Business Administration" matches "Bachelor of Science".
 const DEGREE_KINDS: [string, RegExp][] = [
   ['medicine', /\bm\.? ?d\b|\bmedicine\b/],
   ['pharmacy', /pharm/],
-  ['law', /\bj\.? ?d\b|\bjuris\b|\bll\.?m\b|\blaw\b/],
+  ['law', /\bj\.? ?d\b|\bjuris\b|\bll\.?[mb]\b|\blaw\b/],
   ['philosophy', /\bph\.? ?d\b|\bd\.?phil\b|\bphilosophy\b/],
   ['education', /\bed\.? ?d\b|\bm\.?ed\b|\bof education\b/],
-  ['business', /\bm\.?b\.?a\b|\bb\.?b\.?a\b|\bbusiness\b/],
-  ['nursing', /\bmsn\b|\bbsn\b|\badn\b|\bnursing\b/],
+  ['business', /\bm\.?b\.?a\b|\bb\.?b\.?a\b|\bof business\b/],
+  ['nursing', /\bmsn\b|\bbsn\b|\badn\b|\bof nursing\b/],
   ['fine arts', /\bm\.?f\.?a\b|\bb\.?f\.?a\b|\bfine arts\b/],
-  ['public health', /\bm\.?p\.?h\b|\bpublic health\b/],
-  ['engineering', /\bm\.?eng\b|\bb\.?eng\b|\bb\.?tech\b|\bof engineering\b/],
+  ['public health', /\bm\.?p\.?h\b|\bof public health\b/],
+  ['engineering', /\bm\.?eng\b|\bb\.?eng\b|\bm\.?s\.?e\b|\bb\.?s\.?e\b|\bb\.?tech\b|\bof engineering\b/],
   ['science', /\b[mb]\.? ?s\.?c?\b|\bof science\b/],
   ['arts', /\b[mb]\.? ?a\b|\bof arts\b/],
+  ['business', /\bbusiness\b/],
+  ['nursing', /\bnursing\b/],
+  ['public health', /\bpublic health\b/],
 ];
 
 const degreeKind = (text: string) => DEGREE_KINDS.find(([, re]) => re.test(text.toLowerCase().replace(/[’']/g, '')))?.[0] ?? '';
@@ -78,6 +83,8 @@ function sameDegree(options: Option[], value: string): Option | null {
 
 /** A degree's level ("B.S. in Biology" is bachelor), '' when unclear. */
 export function degreeLevel(text: string): string {
+  // Uppercase "AS" / "AA" (e.g. "AS Degree") is an Associate degree, never the lowercase English word "as".
+  if (/\b(AS|AA)\b/.test(text) && !/\b(master|bachelor|doctor|ph\.?d)\b/i.test(text)) return 'associate';
   const t = text.toLowerCase().replace(/[’']/g, '');
   return LEVELS.find(([, re]) => re.test(t))?.[0] ?? '';
 }
@@ -92,18 +99,35 @@ function monthOf(s: string): number {
   return i + 1;
 }
 
-/** The option whose range ("3-5 years", "5+", "Less than 1 year") holds the number in value. */
+function parseNums(text: string): number[] {
+  const out: number[] = [];
+  for (const m of text.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(k)?/gi)) {
+    const n = Number(m[1]!.replace(/,/g, '')) * (m[2] ? 1000 : 1);
+    if (Number.isFinite(n)) out.push(n);
+  }
+  return out;
+}
+
+/** The option whose range ("3-5 years", "5+", "$120,000 - $150,000", "Less than 1 year") holds the number in value. */
 function rangeOption(options: Option[], value: string): Option | null {
-  const n = Number(/\d+(\.\d+)?/.exec(value)?.[0] ?? NaN);
+  const n = parseNums(value)[0] ?? NaN;
   if (!Number.isFinite(n)) return null;
   let lower: Option | null = null;
   let lowerHi = -Infinity;
+  let bestPlus: Option | null = null;
+  let bestPlusFloor = -Infinity;
   for (const o of options) {
     const t = o.label.toLowerCase();
-    const nums = (t.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+    const nums = parseNums(t);
     if (!nums.length) continue;
     if (/less than|under|fewer than|<|up to/.test(t) && n < nums[0]!) return o;
-    if (/\+|or more|more than|over|above|at least|>|plus/.test(t) && nums.length === 1 && n >= nums[0]!) return o;
+    if (/\+|or more|more than|over|above|at least|>|plus/.test(t) && nums.length === 1 && n >= nums[0]!) {
+      if (nums[0]! > bestPlusFloor) {
+        bestPlusFloor = nums[0]!;
+        bestPlus = o;
+      }
+      continue;
+    }
     if (nums.length >= 2) {
       if (n >= nums[0]! && n <= nums[1]!) return o;
       if (nums[1]! < n && nums[1]! > lowerHi) {
@@ -118,8 +142,8 @@ function rangeOption(options: Option[], value: string): Option | null {
       }
     }
   }
-  // Between ranges ("2.5" with "1-2" and "3-5"): the nearest lower one.
-  return lower;
+  // Highest matching open-ended threshold ("5+" beats "1+" for n=5), else nearest lower range.
+  return bestPlus ?? lower;
 }
 
 /** The option for the same place: its city first, then the state by code or name ("Dallas, TX" is "Dallas, Texas, United States"). */
@@ -155,8 +179,17 @@ const NAMED = new Set<FieldPurpose>(['school', 'edu_school', 'major', 'edu_major
 // Proper names: the option must name the same school, subject or employer, never a namesake with more
 // words ("State University" is not "Adams State University"). No match leaves it to the person.
 const PROPER = new Set<FieldPurpose>(['school', 'edu_school', 'major', 'edu_major', 'current_company', 'exp_company']);
-const FILLER = new Set(['the', 'of', 'at', 'in', 'and', 'for', 'a', 'an', 'university', 'college', 'school', 'institute', 'inc', 'llc', 'ltd', 'co', 'corp', 'corporation', 'company']);
-const nameWords = (s: string) => norm(s).replace(/\+/g, ' ').split(' ').filter((w) => w.length > 1 && !FILLER.has(w));
+const FILLER = new Set(['the', 'of', 'at', 'in', 'and', 'for', 'a', 'an', 'university', 'college', 'school', 'institute', 'inc', 'llc', 'ltd', 'co', 'corp', 'corporation', 'company', 'main', 'campus']);
+const foldWord = (w: string) => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
+const nameWords = (s: string) => {
+  // Preserve "A&M" -> "am", "A&T" -> "at", expand "St." -> "saint", "Mt." -> "mount", and strip trailing ", TX" state codes.
+  const pre = s
+    .replace(/,\s*[A-Z]{2}\s*$/g, '')
+    .replace(/\b([a-z])\s*&\s*([a-z])\b/gi, '$1$2')
+    .replace(/\bst\.?\s+/gi, 'saint ')
+    .replace(/\bmt\.?\s+/gi, 'mount ');
+  return norm(pre).replace(/\+/g, ' ').split(' ').filter((w) => w.length > 1 && !FILLER.has(w)).map(foldWord);
+};
 
 /** Whether a field takes a proper name (school, subject, employer) that must match exactly. */
 export const isProperName = (purpose: FieldPurpose | null) => !!purpose && PROPER.has(purpose);
@@ -219,7 +252,7 @@ function meaningOption(real: Option[], value: string, purpose: FieldPurpose | nu
   if (month && answers.some((o) => monthOf(o.label) || monthOf(o.value))) {
     return answers.find((o) => monthOf(o.label) === month || monthOf(o.value) === month) ?? null;
   }
-  if (purpose === 'years_experience') return rangeOption(answers, value);
+  if (purpose === 'years_experience' || purpose === 'gpa' || purpose === 'edu_gpa' || purpose === 'salary_expectation') return rangeOption(answers, value);
   return null;
 }
 
@@ -307,12 +340,37 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
     return null;
   }
   const wanted = new Set([v]);
-  if ((purpose === 'country' || purpose === 'phone_code') && US_NAMES.includes(v)) US_NAMES.forEach((n) => wanted.add(norm(n)));
-  if (purpose === 'phone_code' && US_NAMES.includes(v)) wanted.add('+1');
+  if (purpose === 'country' || purpose === 'phone_code') {
+    if (US_NAMES.includes(v)) US_NAMES.forEach((n) => wanted.add(norm(n)));
+    for (const alias of countryAliases(value)) wanted.add(alias);
+  }
+  if (purpose === 'phone_code') {
+    const plusMatch = /^\+\d{1,4}$/.test(v) ? v : US_NAMES.includes(v) ? '+1' : '';
+    if (plusMatch) wanted.add(plusMatch);
+    // Prefer an option that matches BOTH country name/alias and calling code (disambiguates "United States +1" vs "Canada +1").
+    const plusCodes = [...wanted].filter((w) => /^\+\d{1,4}$/.test(w));
+    const names = [...wanted].filter((w) => !/^\+\d{1,4}$/.test(w) && w.length >= 2);
+    const hasCode = (label: string, code: string) => new RegExp(`(?:^|[^\\d])${code.replace('+', '\\+')}(?:$|[^\\d])`).test(label);
+    const hasName = (label: string, name: string) => new RegExp(`(^| )${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`).test(norm(label));
+    if (plusCodes.length && names.length) {
+      const both = real.find((o) => plusCodes.some((c) => hasCode(o.label, c)) && names.some((n) => hasName(o.label, n)));
+      if (both) return both;
+    }
+    if (plusCodes.length) {
+      const exactCode = real.find((o) => plusCodes.some((c) => norm(o.label) === c || norm(o.value) === c));
+      if (exactCode) return exactCode;
+      // For unique non-+1 calling codes (e.g. +254, +44, +91), matching the calling code in the option label is unambiguous.
+      const codeHits = real.filter((o) => plusCodes.some((c) => hasCode(o.label, c)));
+      if (codeHits.length === 1) return codeHits[0]!;
+    }
+  }
   if (purpose === 'state') {
     const up = value.trim().toUpperCase();
-    if (US_STATES[up]) wanted.add(norm(US_STATES[up]));
-    for (const [abbr, name] of Object.entries(US_STATES)) if (norm(name) === v) wanted.add(abbr.toLowerCase());
+    const region = US_STATES[up] ?? CA_PROVINCES[up];
+    if (region) wanted.add(norm(region));
+    for (const [abbr, name] of [...Object.entries(US_STATES), ...Object.entries(CA_PROVINCES)]) {
+      if (norm(name) === v) wanted.add(abbr.toLowerCase());
+    }
   }
   const exact = real.find((o) => wanted.has(norm(o.label)) || wanted.has(norm(o.value)));
   if (exact) return exact;
@@ -329,8 +387,8 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
   return (
     real.find((o) => [...wanted].some((w) => w.length > 2 && norm(o.label).startsWith(w))) ??
     (purpose && NAMED.has(purpose) ? sameName(real, value) : null) ??
-    // A whole-word match ("Computer Science" in "B.S. Computer Science"), never inside a word ("male" in "female").
-    real.find((o) => [...wanted].some((w) => w.length > 3 && new RegExp(`(^| )${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`).test(norm(o.label)))) ??
+    // A whole-word match ("Computer Science" in "B.S. Computer Science", "US" in "+1 (US)"), never inside a word ("male" in "female").
+    real.find((o) => [...wanted].some((w) => (w.length > 3 || (purpose === 'phone_code' && w.length >= 2)) && new RegExp(`(^| )${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`).test(norm(o.label)))) ??
     null
   );
 }
