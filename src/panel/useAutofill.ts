@@ -20,7 +20,8 @@ import { frames } from '../shared/rpc';
 import { siteKey, type Settings } from '../shared/settings';
 import type { Applicant, ApplicantKey, FillResult, JobDraft, PagePlan, Profile, ScanRequest } from '../shared/types';
 import { answersToLearn } from '../shared/learn';
-import { payFromText } from '../content/facts';
+import { readPageDraft } from './ensureJob';
+import { payFromText } from '../shared/facts';
 import { asSalaryOffer, chunk, fitsPurpose, followUpOf, isFollowUp, isGuess, isSalary, LETTER, mayChoose, needsDraft, needsLetter, needsSuggestion, needsYou, pool, readsLikeAnswer, RESUME, rowLabel, rowsFor, withNever, type Row } from './rows';
 import type { PanelEvent, PanelPageState } from './usePanelPage';
 
@@ -38,8 +39,6 @@ export interface DetailCorrection {
   to: string;
 }
 
-// AI answers given in this page's life, by field, so reading the page again does not ask again.
-const suggested = new Map<string, Suggestion | null>();
 const suggestKey = (r: Row) => `${location.host}|${r.label}|${r.kind}|${r.options.join('/')}`;
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -60,6 +59,7 @@ function newHalt(): Halt {
 const RESUME_CACHE_MS = 10 * 60_000;
 
 export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settings, tabId: number | null, revealDelay = 700) {
+  const suggestedRef = useRef(new Map<string, Suggestion>());
   const [phase, setPhase] = useState<Phase>('idle');
   const [plan, setPlan] = useState<PagePlan | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
@@ -251,17 +251,8 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
    * no job data, and a job must be saved to write its letter).
    */
   const draftOfPage = useCallback(async (): Promise<JobDraft | null> => {
-    const data = page.info?.draft ?? page.handle.draft;
-    if (data?.title && data.company) return data;
-    const text = page.info?.text ?? '';
-    const read = text.length >= 200 ? await api.extract(location.href, document.title, text).catch((e: unknown) => {
-      log.warn('autofill', 'reading the posting failed', e);
-      return null;
-    }) : null;
-    if (read?.is_job_posting && read.title && read.company) return read;
-    if (!posting.title || !posting.company || posting.description.length < 200) return null;
-    return { url: location.href, company: posting.company, title: posting.title, location: posting.location, work_mode: '', employment_type: '', department: '', salary: '', industry: '', description: posting.description, source: 'page-data' };
-  }, [api, page.handle.draft, page.info?.draft, page.info?.text, posting]);
+    return readPageDraft(api, page, { allowFallback: true });
+  }, [api, page]);
 
   /** The job this application is for in Wera: the page's, else its posting saved now so the application shows up. */
   const ensureJob = useCallback(async (): Promise<number | null> => {
@@ -314,8 +305,9 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
   const suggestAndFill = useCallback(async (list: Row[]) => {
     let ask = list.filter(needsSuggestion);
     if (!settings.aiSuggest || !ask.length) return;
+    const cache = suggestedRef.current;
     // Dropdowns that list their choices only once opened: read them first, so the AI picks from the real list.
-    const blind = ask.filter((r) => (r.kind === 'listbox' || r.kind === 'combobox') && !r.options.length && !suggested.has(suggestKey(r)));
+    const blind = ask.filter((r) => (r.kind === 'listbox' || r.kind === 'combobox') && !r.options.length && !cache.has(suggestKey(r)));
     if (blind.length) {
       const opts: Record<string, string[]> = await frames('options', blind.map((r) => r.id)).catch((e: unknown) => {
         log.warn('autofill', 'reading dropdown choices failed', e);
@@ -323,11 +315,11 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       });
       ask = ask.map((r) => (opts[r.id]?.length ? { ...r, options: opts[r.id]! } : r));
     }
-    const fresh = ask.filter((r) => !suggested.has(suggestKey(r)));
+    const fresh = ask.filter((r) => !cache.has(suggestKey(r)));
     const answered = async (batch: Row[]) => {
       const out: Row[] = [];
       for (const r of batch) {
-        const s = suggested.get(suggestKey(r));
+        const s = cache.get(suggestKey(r));
         if (!s || !fitsPurpose(r.purpose, s.value) || !readsLikeAnswer(r, s.value)) continue;
         // Sure answers go in. So does an inferred pick from a list of choices, marked for the user to check; other guesses wait for a click.
         const chosen = s.confidence !== 'high' && mayChoose(r, s.value);
@@ -339,7 +331,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       await fill(out.filter((r) => r.checked));
     };
     // Answers from earlier in this page's life first, then new ones, eight fields to a request.
-    await answered(ask.filter((r) => suggested.has(suggestKey(r))));
+    await answered(ask.filter((r) => cache.has(suggestKey(r))));
     let failed = 0;
     let cause: unknown = null;
     await Promise.all(chunk(fresh, 8).map(async (batch) => {
@@ -351,7 +343,10 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       }));
       if (!got) return;
       const byId = new Map(got.map((s) => [s.id, s]));
-      for (const r of batch) suggested.set(suggestKey(r), byId.get(r.id) ?? null);
+      for (const r of batch) {
+        const hit = byId.get(r.id);
+        if (hit) cache.set(suggestKey(r), hit);
+      }
       await answered(batch);
     }));
     if (failed && !halt.current.on) warn(describeError(cause, `Wera's AI couldn't answer ${failed} field${failed === 1 ? '' : 's'}; they are listed below`), cause);

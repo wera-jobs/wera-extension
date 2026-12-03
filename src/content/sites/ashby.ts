@@ -3,7 +3,7 @@
 // have generated ids and are read by their labels.
 import type { FieldPurpose } from '../../shared/types';
 import type { Field } from '../fields';
-import type { Site } from './index';
+import type { Site } from './types';
 
 const NAMES: [RegExp, FieldPurpose][] = [
   [/_systemfield_name$/, 'full_name'],

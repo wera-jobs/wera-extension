@@ -9,8 +9,8 @@ import { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { ChevronsRight, GraduationCap, IdCard, MessageSquare, Settings2, X } from 'lucide-react';
 import type { WeraApi } from '../shared/api';
-import type { Settings } from '../shared/settings';
 import { Apply, ReportProblem } from './Apply';
+import { readPageDraft } from './ensureJob';
 import { Fit, Posting, QuickMatch, Submitted } from './JobViews';
 import { JobHeader } from './JobHeader';
 import { Referrals } from './Referrals';
@@ -21,28 +21,10 @@ import { DetailsView } from './DetailsView';
 import { SettingsView } from './SettingsView';
 import { SignIn } from './SignIn';
 import { Notice } from './ui';
-import type { PanelPageState } from './usePanelPage';
 
+import type { PanelProps } from './types';
+export type { PanelProps } from './types';
 export { rowLabel } from './rows';
-
-export interface PanelProps {
-  api: WeraApi | null;
-  page: PanelPageState;
-  settings: Settings;
-  setSettings: (p: Partial<Settings>) => void;
-  tabId: number | null;
-  open: boolean;
-  onOpen: (open: boolean) => void;
-  /** Asked to fill (toolbar shortcut, right-click menu) before the panel was ready. */
-  fillRequest: number;
-  onSignedIn: () => void;
-  onSignedOut: () => void;
-  /** The user turned Wera off on this site: it goes away now. */
-  /** Wera goes from this page; how says which way the user chose (the tab's × is 'visit'). */
-  onHideSite: (how?: HideChoice) => void;
-  /** A wide window: the panel is a sidebar the page makes room for, flush with the edge (as Simplify's and Jobright's are). */
-  docked?: boolean;
-}
 
 export function Panel(props: PanelProps) {
   const { api, page, open, onOpen } = props;
@@ -127,9 +109,8 @@ function Main(props: PanelProps & { api: WeraApi; kind: 'form' | 'posting' | nul
   // An application has no Save button: the job is saved for its fit score from the keyword card,
   // as the page's own data names it, else as the AI reads it off the page (as a fill saves it).
   const scoreJob = async () => {
-    const data = page.info?.draft ?? page.handle.draft;
-    const draft = data?.title.trim() && data.company.trim() ? data : await api.extract(location.href, document.title, page.info?.text ?? '');
-    if ('is_job_posting' in draft && !(draft.is_job_posting && draft.title && draft.company)) throw new Error("Wera couldn't tell which job this application is for. Save it from its posting.");
+    const draft = await readPageDraft(api, page);
+    if (!draft) throw new Error("Wera couldn't tell which job this application is for. Save it from its posting.");
     page.setJob(await api.addJob(draft));
   };
   return (

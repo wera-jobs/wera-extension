@@ -3,8 +3,8 @@
 // citizenship, onsite or relocation, years far beyond theirs), with the
 // posting's own sentence. Plain text checks, no AI: it runs the moment
 // the panel opens, on postings Wera hasn't saved too.
-import type { Applicant, Profile } from '../shared/types';
-import { yearsAsked, yearsWorked } from './derived';
+import type { Applicant, Profile } from './types';
+import { yearsAsked, yearsWorked } from './years';
 
 export type DealbreakerKind = 'sponsorship' | 'clearance' | 'citizenship' | 'onsite' | 'relocation' | 'years';
 

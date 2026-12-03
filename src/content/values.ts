@@ -3,18 +3,12 @@
 // whether the user worked for this company before), and shaped for the
 // field that takes it (dates for a date box, digits for a number box).
 import type { Applicant, FieldPurpose, Profile } from '../shared/types';
+import { firstChoice, OR } from '../shared/markers';
 import { ENTRY_PURPOSES } from './entries';
 import { veteranStatus } from '../shared/selfId';
 import { norm, stateName, US_NAMES } from './places';
 
-/**
- * Values to try in turn, best first: "Dallas, TX || Texas || United
- * States" fits a city box, a list of states or a list of countries.
- * A text box takes the first.
- */
-export const OR = ' || ';
-export const alternatives = (value: string) => value.split(OR).map((v) => v.trim()).filter(Boolean);
-export const firstChoice = (value: string) => alternatives(value)[0] ?? '';
+export { alternatives, firstChoice, OR } from '../shared/markers';
 
 /** The choices a multi-select takes from value: " | " between them, or commas for lists (languages, skills). */
 export function choicesOf(value: string, purpose: FieldPurpose | null): string[] {

@@ -2,6 +2,7 @@
 // status), Save for a posting, and what Wera did when the site confirmed
 // an application.
 import { AppliedBefore, Dealbreakers } from './Dealbreakers';
+import { readPageDraft } from './ensureJob';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { Ban, Bookmark, ChevronDown, FileText, PartyPopper, Send, Sparkles, X, Zap } from 'lucide-react';
@@ -261,11 +262,9 @@ export function Posting({ api, page, tabId, onUseForm }: { api: WeraApi; page: P
   if (page.loading && !page.info) return <Skeleton className="h-11" />;
   /** The job as the page states it, or as the AI read it from the page. */
   const readDraft = async (): Promise<JobDraft> => {
-    const draft = page.info?.draft ?? page.handle.draft;
-    if (draft) return draft;
-    const got = await api.extract(location.href, document.title, page.info?.text ?? '');
-    if (!got.is_job_posting) throw new Error("Wera doesn't see a job posting on this page");
-    return got;
+    const draft = await readPageDraft(api, page);
+    if (!draft) throw new Error("Wera doesn't see a job posting on this page");
+    return draft;
   };
   const save = async () => page.setJob(await api.addJob(await readDraft()));
   const onSave = async () => {

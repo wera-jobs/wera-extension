@@ -3,7 +3,7 @@
 // Wera's scoring already found (a blocker, no sponsorship).
 import { useEffect, useMemo, useState } from 'react';
 import { OctagonAlert } from 'lucide-react';
-import { dealbreakers, type Dealbreaker } from '../content/dealbreakers';
+import { dealbreakers, type Dealbreaker } from '../shared/dealbreakers';
 import type { ApplicantView, WeraApi, WeraJob } from '../shared/api';
 import { loadProfileCache } from '../shared/profileCache';
 import type { CompanyApplication } from '../shared/history';

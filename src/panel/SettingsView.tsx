@@ -5,7 +5,7 @@ import clsx from 'clsx';
 import { ExternalLink } from 'lucide-react';
 import { rpc } from '../shared/rpc';
 import { isSiteHidden, setSiteHidden, siteKey } from '../shared/settings';
-import type { PanelProps } from './Panel';
+import type { PanelProps } from './types';
 import { Button } from './ui';
 
 /** One setting: what it does, and a switch. */

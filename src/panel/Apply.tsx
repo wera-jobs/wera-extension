@@ -10,7 +10,7 @@ import { PAST_APPLIED } from '../shared/jobs';
 import { frames, rpc } from '../shared/rpc';
 import { diagnostics, reportPage, REPORT_DETAILS_MAX } from './diagnostics';
 import { describeError } from '../shared/errors';
-import type { PanelProps } from './Panel';
+import type { PanelProps } from './types';
 import { isGuess, rowLabel, parsedDifferently } from './rows';
 import { BigButton, Button, Notice } from './ui';
 import { LETTER, RESUME, needsYou, useAutofill, type Row } from './useAutofill';

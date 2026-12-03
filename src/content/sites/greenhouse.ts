@@ -3,7 +3,7 @@
 // ("first_name", "school--0", "question_8692471006" for the employer's own).
 import type { FieldPurpose } from '../../shared/types';
 import type { Field } from '../fields';
-import type { Site } from './index';
+import type { Site } from './types';
 
 const NAMES: [RegExp, FieldPurpose | null][] = [
   [/^(job_application\[)?first_name\]?$/, 'first_name'],

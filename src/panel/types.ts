@@ -1,0 +1,22 @@
+import type { WeraApi } from '../shared/api';
+import type { Settings } from '../shared/settings';
+import type { HideChoice } from './Launcher';
+import type { PanelPageState } from './usePanelPage';
+
+export interface PanelProps {
+  api: WeraApi | null;
+  page: PanelPageState;
+  settings: Settings;
+  setSettings: (p: Partial<Settings>) => void;
+  tabId: number | null;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  /** Asked to fill (toolbar shortcut, right-click menu) before the panel was ready. */
+  fillRequest: number;
+  onSignedIn: () => void;
+  onSignedOut: () => void;
+  /** Wera goes from this page; how says which way the user chose (the tab's x is 'visit'). */
+  onHideSite: (how?: HideChoice) => void;
+  /** A wide window: the panel is a sidebar the page makes room for, flush with the edge. */
+  docked?: boolean;
+}

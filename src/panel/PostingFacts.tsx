@@ -1,7 +1,7 @@
 // What the job states at a glance (its pay, when it went up), and a word
 // when it may be too late to apply: Wera saw it come down, its job data
 // says it expired, or it has been up for months. JobHeader shows them.
-import { ageWords, daysSince, OLD_POSTING_DAYS, payFromText, shortPay } from '../content/facts';
+import { ageWords, daysSince, OLD_POSTING_DAYS, payFromText, shortPay } from '../shared/facts';
 import type { JobDraft } from '../shared/types';
 import type { WeraJob } from '../shared/api';
 

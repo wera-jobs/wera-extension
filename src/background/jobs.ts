@@ -16,7 +16,7 @@ import { loadSettings } from '../shared/settings';
 import { loadSession, notePage, recentTabJob, rememberTabJob, tabJob, tabPages as pages } from '../shared/storage';
 import { hostOf, originOf, siteOf } from '../shared/url';
 import type { FieldPurpose } from '../shared/types';
-import { quickSkillScore } from '../content/boardBadges';
+import { quickSkillScore } from '../shared/quickSkillScore';
 
 const FORM_TTL = 3 * 3600_000;
 /** How soon after Submit the site's confirmation counts as the answer to it (closing the tab). */

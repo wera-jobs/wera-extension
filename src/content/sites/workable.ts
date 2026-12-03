@@ -1,7 +1,7 @@
 // Workable: the job and school sections open inline, each with its own Save.
 // Two open at once fight over the focus, which hangs the page, and Workable
 // fills them itself from the resume, which it needs a moment to read.
-import type { Site } from './index';
+import type { Site } from './types';
 
 export const workable: Site = {
   name: 'Workable',

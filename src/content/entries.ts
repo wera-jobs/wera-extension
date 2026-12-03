@@ -5,8 +5,8 @@
 // first job, the second...), and the value from the resume's jobs and
 // schools, shaped the way the field takes it.
 import type { EntryPurpose, FieldPurpose, Profile } from '../shared/types';
+import { OR } from '../shared/markers';
 import type { Field } from './fields';
-import { OR } from './values';
 
 export type Section = 'experience' | 'education';
 /** Any block a field may sit in: a job, a school, or a reference / emergency contact (whose details are never the applicant's). */

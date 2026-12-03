@@ -6,7 +6,7 @@
 // and pre-form gates where they differ from generic reading.
 import type { FieldPurpose } from '../../shared/types';
 import type { Field } from '../fields';
-import type { Site, Step } from './index';
+import type { Site, Step } from './types';
 
 type Rule = [RegExp, FieldPurpose | null];
 

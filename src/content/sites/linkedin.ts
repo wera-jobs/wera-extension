@@ -4,7 +4,7 @@
 // and a progress bar shows how far along the modal is.
 import type { FieldPurpose } from '../../shared/types';
 import type { Field } from '../fields';
-import type { Site, Step } from './index';
+import type { Site, Step } from './types';
 
 const HOST = /(^|\.)linkedin\.com$/i;
 

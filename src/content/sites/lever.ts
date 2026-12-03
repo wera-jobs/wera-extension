@@ -3,7 +3,7 @@
 // questions in "cards[…]".
 import type { FieldPurpose } from '../../shared/types';
 import type { Field } from '../fields';
-import type { Site } from './index';
+import type { Site } from './types';
 
 const NAMES: Record<string, FieldPurpose | null> = {
   name: 'full_name', email: 'email', phone: 'phone', location: 'location', org: 'current_company', resume: 'resume',
