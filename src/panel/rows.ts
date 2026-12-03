@@ -2,6 +2,7 @@
 // enter and how filling went, and the rules for which rows Wera fills,
 // asks the AI about, drafts, or leaves to the user. Pure functions, so
 // each rule can be tested on its own.
+import { LETTER, RESUME } from '../shared/markers';
 import { SELF_ID } from '../shared/selfId';
 import type { FieldPlan, FillStatus, PagePlan } from '../shared/types';
 
@@ -53,7 +54,7 @@ export function rowsFor(plan: PagePlan, sources: Record<string, string> = {}, po
     ...f,
     source: f.source === 'details' && f.purpose && sources[f.purpose] ? (sources[f.purpose] === 'resume' ? 'resume' : 'profile') : f.source,
     checked: f.value !== '' && f.group !== 'consent' && f.current === '',
-    status: f.current !== '' && f.current === f.value ? 'already' : undefined,
+    status: f.current !== '' && (f.current === f.value || f.value === RESUME || f.value === LETTER) ? 'already' : undefined,
   })).map((r) => (r.value && r.current === '' && isSalary(r) ? asSalaryOffer(r, postingPay) : r));
 }
 

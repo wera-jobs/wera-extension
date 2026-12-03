@@ -42,7 +42,26 @@ describe('phone numbers', () => {
     wireWorkday(document);
     const kenyan = { ...me, phone: '+254 712 345 678' } as Profile;
     const { fields } = planForm(document, kenyan);
-    expect(fields.find((f) => f.purpose === 'phone_code')?.value).toBe('Kenya');
+    expect(fields.find((f) => f.purpose === 'phone_code')?.value).toBe('Kenya || +254');
     expect(fields.find((f) => f.purpose === 'phone')?.value).toBe('712345678');
+  });
+
+  it('fills "Choose extension" / "United States +1" pickers and strips +1 from the phone box (#290)', () => {
+    document.body.innerHTML = `<form>
+      <div class="phone-group">
+        <label for="ext">Choose extension</label>
+        <select id="ext"><option value="">Select</option><option value="ca">Canada +1</option><option value="us">United States +1</option><option value="ke">Kenya +254</option></select>
+        <label for="num">Phone Number</label>
+        <input id="num" type="tel" />
+      </div>
+    </form>`;
+    const { fields } = planForm(document, me);
+    expect(fields.find((f) => f.purpose === 'phone_code')?.value).toBe('United States +1');
+    expect(fields.find((f) => f.purpose === 'phone')?.value).toBe('4695550101');
+  });
+
+  it('strips +1 on standalone 10-digit maxlength phone inputs (#290)', () => {
+    document.body.innerHTML = '<form><label for="p">Phone</label><input id="p" type="tel" maxlength="10"></form>';
+    expect(value('phone')).toBe('4695550101');
   });
 });

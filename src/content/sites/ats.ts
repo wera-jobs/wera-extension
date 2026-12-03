@@ -23,10 +23,13 @@ function fieldKey(f: Field): string {
   return parts.filter(Boolean).join(' ').toLowerCase();
 }
 
+const PHONE_CODE_KEY = /phone[-_ ]?(country|dial|calling)?[-_ ]?code|country[-_ ]?phone[-_ ]?code|dial[-_ ]?code|calling[-_ ]?code|phone[-_ ]?prefix|phone[-_ ]?country/;
+
 function matchRules(rules: Rule[]): (f: Field) => FieldPurpose | null | undefined {
   return (f) => {
     const key = fieldKey(f);
     if (!key) return undefined;
+    if (PHONE_CODE_KEY.test(key)) return 'phone_code';
     for (const [re, purpose] of rules) if (re.test(key)) return purpose;
     return undefined;
   };

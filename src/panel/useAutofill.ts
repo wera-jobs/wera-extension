@@ -567,7 +567,9 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     if (!now) return [];
     // New fields only: one the page merely re-rendered (a new mark, same label and kind) is not new.
     const seen = new Set(known.flatMap((x) => [x.id, `${x.label}|${x.kind}`]));
-    const fresh = withNever(rowsFor(now, sources.current, payFromText(posting.description)), never.current, neverKey).filter((x) => !seen.has(x.id) && !seen.has(`${x.label}|${x.kind}`));
+    const hasResume = known.some((x) => x.purpose === 'resume' && (x.status === 'filled' || x.status === 'already'));
+    const fresh = withNever(rowsFor(now, sources.current, payFromText(posting.description)), never.current, neverKey)
+      .filter((x) => !seen.has(x.id) && !seen.has(`${x.label}|${x.kind}`) && !(hasResume && x.purpose === 'resume'));
     if (!fresh.length) return [];
     log.info('autofill', `${fresh.length} field(s) appeared after filling`);
     setPlan(now);
