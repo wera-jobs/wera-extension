@@ -2,7 +2,7 @@
   "name": "wera-extension",
   "private": true,
   "license": "UNLICENSED",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "description": "Wera for Chrome: save jobs, write cover letters, tailor resumes and fill applications.",
   "type": "module",
   "scripts": {
