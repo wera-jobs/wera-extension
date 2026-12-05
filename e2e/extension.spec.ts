@@ -421,10 +421,11 @@ test('badges a LinkedIn search list, shows the job card, and lines a job up (#31
   try {
     const board = await context.newPage();
     await board.goto('https://www.linkedin.com/jobs/search/?keywords=sre&currentJobId=4100000001');
-    // Each card gets its pill (a quick skill match: Wera has not scored these jobs) and its actions.
+    // Each card gets one badge with its actions (a score too, where the API can make one: CI's has no AI).
     const first = board.locator('li[data-occludable-job-id="4100000001"]');
-    await expect(first.getByText(/^Wera ~?\d+%/)).toHaveCount(1, { timeout: 15_000 });
-    await expect(board.locator('li[data-occludable-job-id="4100000002"]').getByText(/^Wera ~?\d+%/)).toBeVisible();
+    await expect(first.locator('[data-wera-badge]')).toHaveCount(1, { timeout: 15_000 });
+    await expect(first.getByRole('button', { name: 'Queue' })).toHaveCount(1);
+    await expect(board.locator('li[data-occludable-job-id="4100000002"]').locator('[data-wera-badge]')).toHaveCount(1);
     // The selected job's details carry Wera's card.
     await expect(board.locator('[data-wera-li-card]')).toContainText(/Wera/, { timeout: 15_000 });
     await shot(board, 'linkedin-badges');
