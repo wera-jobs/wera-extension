@@ -105,7 +105,11 @@ function Main(props: PanelProps & { api: WeraApi; kind: 'form' | 'posting' | nul
   // Keep Apply mounted during transient loading/spinner states between multi-page ATS steps (e.g. Workday).
   if (kind === 'form' && stickyFormHost !== location.host) setStickyFormHost(location.host);
   else if (kind === 'posting' && stickyFormHost) setStickyFormHost('');
-  const viewKind = kind === 'form' || forceFormUrl === location.href || (kind === null && stickyFormHost === location.host) ? 'form' : kind;
+  const formView = kind === 'form' || forceFormUrl === location.href || (kind === null && stickyFormHost === location.host);
+  // Asked to add a job by hand (right-click menu): its form shows, even on an application, until saved or cancelled.
+  const [addDone, setAddDone] = useState(0);
+  const adding = (props.addRequest?.n ?? 0) > addDone;
+  const viewKind = formView && !adding ? 'form' : formView ? 'posting' : kind;
   // An application has no Save button: the job is saved for its fit score from the keyword card,
   // as the page's own data names it, else as the AI reads it off the page (as a fill saves it).
   const scoreJob = async () => {
@@ -120,7 +124,7 @@ function Main(props: PanelProps & { api: WeraApi; kind: 'form' | 'posting' | nul
       {page.submitted && <Submitted api={api} page={page} />}
       <JobHeader api={api} page={page} kind={viewKind} />
       {page.error && <Notice tone="bad">{page.error}</Notice>}
-      {viewKind === 'form' ? <Apply {...props} /> : <Posting api={api} page={page} tabId={props.tabId} onUseForm={() => setForceFormUrl(location.href)} />}
+      {viewKind === 'form' ? <Apply {...props} /> : <Posting api={api} page={page} tabId={props.tabId} addRequest={adding ? props.addRequest : undefined} onAddDone={() => setAddDone(props.addRequest?.n ?? 0)} onUseForm={() => setForceFormUrl(location.href)} />}
       {page.job ? <Fit api={api} page={page} /> : (page.info || !page.loading) && <QuickMatch api={api} page={page} onScore={viewKind === 'form' ? scoreJob : undefined} />}
       {(page.info || !page.loading) && !page.submitted && (
         <Referrals key={`${page.job?.id ?? ''}|${page.job?.company || page.info?.draft?.company || page.handle.company || ''}|${page.job?.title || page.info?.draft?.title || page.handle.title || ''}`}

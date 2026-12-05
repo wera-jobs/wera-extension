@@ -25,6 +25,8 @@ chrome.runtime.onInstalled.addListener(() => {
   // An update keeps the old menu: recreating it with the same id would fail.
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: 'wera-fill', title: 'Fill this application with Wera', contexts: ['page', 'editable'] }, () => void chrome.runtime.lastError);
+    // Any page, a selected job description, or a link to a job: added by hand (#316).
+    chrome.contextMenus.create({ id: 'wera-add', title: 'Add a job to Wera', contexts: ['page', 'selection', 'link'] }, () => void chrome.runtime.lastError);
   });
   // Older installs registered the Wera button per site, and could hide Wera on a site for a week.
   void chrome.scripting.unregisterContentScripts({ ids: ['wera-launcher'] }).catch(() => {});
@@ -115,11 +117,15 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 /** Shows or hides the panel on the tab's page; on a page Wera cannot run on, opens the dashboard. */
-async function toggle(tab: chrome.tabs.Tab | undefined, fill = false) {
+async function toggle(tab: chrome.tabs.Tab | undefined, fill = false, add?: { text?: string; url?: string }) {
   if (tab?.id == null) return;
   if (!/^https?:/.test(tab.url ?? '')) {
     const s = await loadSession();
     if (s) void chrome.tabs.create({ url: `${s.server}/` });
+    return;
+  }
+  if (add) {
+    await ensurePanel(tab.id, { open: true, add });
     return;
   }
   const shown = fill ? null : await chrome.tabs.sendMessage<{ type: string }, boolean>(tab.id, { type: 'wera:panel-toggle' }, { frameId: 0 }).catch(() => null);
@@ -127,9 +133,14 @@ async function toggle(tab: chrome.tabs.Tab | undefined, fill = false) {
 }
 
 chrome.action.onClicked.addListener((tab) => void toggle(tab));
-chrome.contextMenus.onClicked.addListener((info, tab) => {
+/** The right-click menu: fill this application, or add a job by hand from the page, its selected text or a link (#316). */
+export function onMenu(info: Pick<chrome.contextMenus.OnClickData, 'menuItemId' | 'selectionText' | 'linkUrl'>, tab: chrome.tabs.Tab | undefined) {
   if (info.menuItemId === 'wera-fill') void toggle(tab, true);
-});
+  if (info.menuItemId === 'wera-add') void toggle(tab, false, { text: info.selectionText?.slice(0, 60000), url: info.linkUrl && /^https?:/i.test(info.linkUrl) ? info.linkUrl : undefined });
+}
+chrome.contextMenus.onClicked.addListener(onMenu);
+// Playwright cannot press the browser's own menus: test builds let a test use them.
+if (__WERA_E2E__) (globalThis as { weraMenu?: typeof onMenu }).weraMenu = onMenu;
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === 'toggle-panel') void toggle(tab);
   if (command === 'fill-form') void toggle(tab, true);

@@ -1,6 +1,7 @@
 import type { WeraApi } from '../shared/api';
 import type { Settings } from '../shared/settings';
 import type { HideChoice } from './Launcher';
+import type { AddRequest } from './JobViews';
 import type { PanelPageState } from './usePanelPage';
 
 export interface PanelProps {
@@ -13,6 +14,8 @@ export interface PanelProps {
   onOpen: (open: boolean) => void;
   /** Asked to fill (toolbar shortcut, right-click menu) before the panel was ready. */
   fillRequest: number;
+  /** The right-click menu's "Add a job to Wera": open the form to add one by hand (#316). */
+  addRequest?: AddRequest;
   onSignedIn: () => void;
   onSignedOut: () => void;
   /** Wera goes from this page; how says which way the user chose (the tab's x is 'visit'). */
