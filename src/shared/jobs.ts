@@ -88,7 +88,16 @@ export type JobRequest =
   /** Save a card's job to Wera from the search list. */
   | { type: 'wera:job-board-save'; item: BadgeQuery }
   /** Line a card's job up in the application queue (saving it first). */
-  | { type: 'wera:job-board-queue'; item: BadgeQuery & { applyUrl?: string } };
+  | { type: 'wera:job-board-queue'; item: BadgeQuery & { applyUrl?: string } }
+  /** The skills a posting asks for that the main resume has and lacks (LinkedIn's inline card). */
+  | { type: 'wera:job-skills'; title: string; description: string };
+
+/** A posting's skills against the main resume: null when signed out or without a resume. */
+export interface SkillsMatch {
+  matched: string[];
+  missing: string[];
+  percent: number;
+}
 
 export const isJobRequest = (m: unknown): m is JobRequest =>
   !!m && typeof m === 'object' && typeof (m as { type?: unknown }).type === 'string' && (m as { type: string }).type.startsWith('wera:job-')

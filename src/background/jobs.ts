@@ -8,7 +8,7 @@ import { notifyDashboard, sameRole, tabHandoff } from '../shared/bridge';
 import { answerKey } from '../shared/answers';
 import { learnedDetails } from '../shared/details';
 import type { LearnedAnswer } from '../shared/learn';
-import { briefOf, PAST_APPLIED, type BadgeQuery, type BadgeResult, type JobConfirmed, type JobRequest, type JobContext, type SubmitReply } from '../shared/jobs';
+import { briefOf, PAST_APPLIED, type BadgeQuery, type BadgeResult, type JobConfirmed, type JobRequest, type JobContext, type SkillsMatch, type SubmitReply } from '../shared/jobs';
 import { log } from '../shared/log';
 import { loadFlow, saveFlow } from '../shared/flow';
 import { clearProfileCache, loadProfileCache } from '../shared/profileCache';
@@ -160,6 +160,14 @@ export async function handleJobRequest(msg: JobRequest, tabId: number, tabUrl: s
       const res = badgeFor(item, job, []);
       badgeCache.set(item.url, { at: Date.now(), res });
       return res;
+    }
+    case 'wera:job-skills': {
+      if (!api) return null;
+      const text = `${msg.title}\n${msg.description}`.trim();
+      if (!text) return null;
+      const kw = await api.postingKeywords(text).catch(() => null);
+      const c = kw?.coverage;
+      return c ? ({ matched: c.matched, missing: c.missing, percent: c.percent } satisfies SkillsMatch) : null;
     }
     case 'wera:job-board-queue': {
       if (!api) return null;
