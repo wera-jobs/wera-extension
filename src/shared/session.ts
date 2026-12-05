@@ -24,14 +24,37 @@ const relayed: SessionArea = {
   remove: (keys) => ask<void>({ op: 'remove', keys }),
 };
 
-/**
- * The session area: the browser's own where this context has it, else the
- * background's. Chrome leaves chrome.storage.session out of content scripts
- * unless it is opened to them, and Wera keeps it closed.
- */
+// Whether this context may open the browser's session area: Chrome gives
+// content scripts the object but refuses its calls while it is closed to
+// them, as Wera keeps it (#309); Firefox leaves it out (#266).
+let ownWorks: boolean | null = null;
+
+const own = () => (globalThis as { chrome?: { storage?: { session?: SessionArea } } }).chrome?.storage?.session;
+
+async function viaOwnOrRelay<T>(op: (a: SessionArea) => Promise<T>): Promise<T> {
+  const area = own();
+  if (area?.get && ownWorks !== false) {
+    try {
+      const out = await op(area);
+      ownWorks = true;
+      return out;
+    } catch (e) {
+      if (ownWorks === true || !/not allowed|access/i.test(e instanceof Error ? e.message : String(e))) throw e;
+      ownWorks = false;
+    }
+  }
+  return op(relayed);
+}
+
+const either: SessionArea = {
+  get: (keys) => viaOwnOrRelay((a) => a.get(keys)),
+  set: (items) => viaOwnOrRelay((a) => a.set(items)),
+  remove: (keys) => viaOwnOrRelay((a) => a.remove(keys)),
+};
+
+/** The session area: the browser's own where this context may open it, else the background's. */
 export function session(): SessionArea {
-  const own = (globalThis as { chrome?: { storage?: { session?: SessionArea } } }).chrome?.storage?.session;
-  return own?.get ? own : relayed;
+  return own()?.get ? either : relayed;
 }
 
 // Keys content scripts never read or write: where a signed-out sign-in may come from.
