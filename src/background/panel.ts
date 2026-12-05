@@ -10,6 +10,7 @@ import { signedInApi } from './jobs';
 import * as frames from './frames';
 import { forgetJobSitePasswords, jobSitePassword, jobSitePasswords, setJobSitePassword, strongPassword } from './vault';
 import { isJobSiteHost } from '../shared/jobSites';
+import { submitEventName } from './submitName';
 
 /** Puts the panel on the tab's page (once) and tells it to show: open, and fill, when asked; formFrame: a frame holds the form. */
 export async function ensurePanel(tabId: number, opts: { open?: boolean; fill?: boolean; formFrame?: boolean } = {}): Promise<boolean> {
@@ -18,7 +19,15 @@ export async function ensurePanel(tabId: number, opts: { open?: boolean; fill?: 
   const ok = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ['panel.js'] }).then(() => true, () => false);
   if (ok) {
     // Watch ATS submit requests in the page's main world (best-effort, job pages only).
-    void chrome.scripting.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', files: ['submitWatch.js'] }).catch(() => {});
+    // It fires an event of a name only the page script knows (#309).
+    void submitEventName(tabId).then(async (name) => {
+      const target = { tabId, allFrames: true };
+      await chrome.scripting.executeScript({ target, world: 'MAIN', files: ['submitWatch.js'] });
+      await chrome.scripting.executeScript({
+        target, world: 'MAIN', args: [name],
+        func: (n: string) => (window as Window & { __weraWatchSubmits?: (n: string) => void }).__weraWatchSubmits?.(n),
+      });
+    }).catch(() => {});
     await chrome.tabs.sendMessage(tabId, { type: 'wera:panel-show', tabId, ...opts }, { frameId: 0 }).catch(() => {});
   }
   return ok;

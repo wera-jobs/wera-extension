@@ -13,6 +13,7 @@ import { log } from '../shared/log';
 import { loadFlow, saveFlow } from '../shared/flow';
 import { clearProfileCache, loadProfileCache } from '../shared/profileCache';
 import { loadSettings } from '../shared/settings';
+import { submitEventName } from './submitName';
 import { loadSession, notePage, recentTabJob, rememberTabJob, tabJob, tabPages as pages } from '../shared/storage';
 import { hostOf, originOf, siteOf } from '../shared/url';
 import type { FieldPurpose } from '../shared/types';
@@ -109,6 +110,8 @@ export async function handleJobRequest(msg: JobRequest, tabId: number, tabUrl: s
     case 'wera:job-sending':
       await notePage(tabId, { sentAt: Date.now() });
       return true;
+    case 'wera:submit-name':
+      return submitEventName(tabId);
     case 'wera:job-continuing': {
       const host = hostOf(tabUrl);
       const flow = host ? await loadFlow(tabId, host) : null;

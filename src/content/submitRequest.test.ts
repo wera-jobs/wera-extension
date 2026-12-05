@@ -27,6 +27,8 @@ describe('matchSubmitRequest', () => {
       ['https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers/job/Austin/SRE_R1/apply', 'GET', ''],
       ['https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers/job/Austin/SRE_R1/apply/draft', 'POST', ''],
       ['https://job-boards.greenhouse.io/acme/jobs/123456/validate', 'POST', ''],
+      // Oracle's paths on any other host are not Oracle (#309).
+      ['https://evil.example/hcmRestApi/resources/latest/recruitingCEJobApplications', 'POST', ''],
       ['https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobBoardWithTeams', 'POST', '{"operationName":"ApiJobBoardWithTeams"}'],
       ['https://careers-acme.icims.com/jobs/7968/qa-engineer/login', 'POST', ''],
       ['https://jpmc.fa.oraclecloud.com/hcmRestApi/resources/latest/recruitingCEJobApplications/upload', 'POST', ''],
@@ -49,7 +51,7 @@ describe('matchSubmitRequest', () => {
       fetch: vi.fn(async () => ({ ok: status >= 200 && status < 300, status })),
     } as unknown as Window;
 
-    installSubmitWatcher(fakeWin);
+    installSubmitWatcher(fakeWin, 'wera:submit-request');
     await fakeWin.fetch('https://jobs.lever.co/acme/2f1c3b0e-4b8f-4c55-9a7e-5c0d1e2f3a4b/apply', { method: 'POST' });
     expect(events).toEqual([]);
 
@@ -64,7 +66,7 @@ describe('matchSubmitRequest', () => {
     doc.addEventListener('wera:submit-request', (e) => events.push((e as CustomEvent).detail));
     let reply = '{"data":null,"errors":[{"message":"Missing required field"}]}';
     const fakeWin = { document: doc, fetch: vi.fn(async () => new Response(reply, { status: 200, headers: { 'Content-Type': 'application/json' } })) } as unknown as Window;
-    installSubmitWatcher(fakeWin);
+    installSubmitWatcher(fakeWin, 'wera:submit-request');
     const url = 'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiApplicationSubmit';
     await fakeWin.fetch(url, { method: 'POST', body: '{"operationName":"ApiApplicationSubmit"}' });
     await new Promise((r) => setTimeout(r, 0));
