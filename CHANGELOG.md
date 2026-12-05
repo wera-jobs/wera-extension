@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.26.0](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.25.0...wera-extension-v0.26.0) (2026-12-05)
+
+
+### Features
+
+* compact LinkedIn card instead of the side panel ([c8feb52](https://github.com/wera-jobs/wera-extension/commit/c8feb5236a65d55ff0cbbec8f8b40d011532c75b))
+* **content:** skills drawer and Tailor on LinkedIn's inline card, in a shadow root ([8e6e7da](https://github.com/wera-jobs/wera-extension/commit/8e6e7dacc58c53ab7327133e465a65d846298810))
+* **page:** leave LinkedIn job browsing to the inline card ([f95bebe](https://github.com/wera-jobs/wera-extension/commit/f95bebe85622b6148da231cb196f6900c566f1b4)), closes [#301](https://github.com/wera-jobs/wera-extension/issues/301)
+
+
+### Bug Fixes
+
+* **deps:** bump the production group across 1 directory with 2 updates ([c92e5da](https://github.com/wera-jobs/wera-extension/commit/c92e5da88ee51180f25cd409a2af56d088858688))
+* **deps:** bump the production group across 1 directory with 2 updates ([422c80b](https://github.com/wera-jobs/wera-extension/commit/422c80bedb56a631ef122df4844d33e997bf7650))
+
 ## [0.25.0](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.24.1...wera-extension-v0.25.0) (2026-12-05)
 
 
