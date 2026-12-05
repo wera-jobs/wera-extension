@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.24.1](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.24.0...wera-extension-v0.24.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **api:** give up on a server that does not answer, and say so ([67e9e21](https://github.com/wera-jobs/wera-extension/commit/67e9e216ac1b31cbc86a4ba978f15bca08d62766)), closes [#304](https://github.com/wera-jobs/wera-extension/issues/304)
+* **autofill:** answer years of experience questions that name the role ([a9e643b](https://github.com/wera-jobs/wera-extension/commit/a9e643b43a62bf9c789a76bb6292ccd2e1251406)), closes [#306](https://github.com/wera-jobs/wera-extension/issues/306)
+* **autofill:** find schools in Greenhouse's list under its own names ([062faac](https://github.com/wera-jobs/wera-extension/commit/062faac66860506da24d769264bf8b1aee7116cf)), closes [#307](https://github.com/wera-jobs/wera-extension/issues/307)
+* **badges:** one badge per LinkedIn card ([b1997d6](https://github.com/wera-jobs/wera-extension/commit/b1997d68cf77c38a325e269bfa16db0b94fdc57f))
+* **errors:** show the server's reason when a PDF cannot be made ([2721d7c](https://github.com/wera-jobs/wera-extension/commit/2721d7ce45cc86ad20fd7f71f79805e960658a22)), closes [#305](https://github.com/wera-jobs/wera-extension/issues/305)
+* **linkedin:** the inline card shows the score and keeps Saved ([3e62b1d](https://github.com/wera-jobs/wera-extension/commit/3e62b1d1614446441cc8cc6ecb6f793d96165f2b)), closes [#302](https://github.com/wera-jobs/wera-extension/issues/302)
+* **live-test:** do not count react-select's hidden input as a field ([7d8843b](https://github.com/wera-jobs/wera-extension/commit/7d8843b05bd8174e604fbcae651fd422812c11cc)), closes [#308](https://github.com/wera-jobs/wera-extension/issues/308)
+* **privacy:** learn nothing from forms with Remember my answers off ([c4ddddc](https://github.com/wera-jobs/wera-extension/commit/c4ddddc418d6f85a2813e6626467b2f9e7c64c5b)), closes [#303](https://github.com/wera-jobs/wera-extension/issues/303)
+* **queue:** forget queued tabs when the browser starts again ([3b067f4](https://github.com/wera-jobs/wera-extension/commit/3b067f4780ee7a541abf6f9280f99f681e8888d4)), closes [#310](https://github.com/wera-jobs/wera-extension/issues/310)
+* **security:** keep the API key and sign-in state from web pages ([4d45aa7](https://github.com/wera-jobs/wera-extension/commit/4d45aa798ee613017fdc1618cf82fd03a2536c4e)), closes [#309](https://github.com/wera-jobs/wera-extension/issues/309)
+* **security:** let content scripts reach session storage through the background ([7272f19](https://github.com/wera-jobs/wera-extension/commit/7272f19b5d187911368597800fb4a2e569da32ce)), closes [#309](https://github.com/wera-jobs/wera-extension/issues/309)
+* the Dec 4 review (privacy, timeouts, autofill misses, hardening, queue, e2e) ([64e1140](https://github.com/wera-jobs/wera-extension/commit/64e11409f7f9aa60415a9e3145c29d9f22386a40))
+
 ## [0.24.0](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.23.1...wera-extension-v0.24.0) (2026-12-03)
 
 
