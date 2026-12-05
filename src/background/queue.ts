@@ -82,6 +82,24 @@ export function queueTabClosed(tabId: number): Promise<void> {
     .then(() => pumpQueue());
 }
 
+/**
+ * The browser started again (or Wera was installed or updated): no tab the
+ * queue knew is open, and tab ids start over, so a remembered one could
+ * name an unrelated tab (#310). Forget every tab; a fill that was under way
+ * did not finish, so it shows as failed, ready to retry.
+ */
+export function queueBrowserRestarted(): Promise<void> {
+  return mutate((items) => {
+    if (!items.some((i) => i.tabId != null || i.status === 'filling')) return items;
+    const now = Date.now();
+    return items.map((i) => {
+      if (i.tabId == null && i.status !== 'filling') return i;
+      const { tabId: _gone, ...rest } = i;
+      return i.status === 'filling' ? { ...rest, status: 'failed', at: now } : rest;
+    });
+  }).then(() => undefined);
+}
+
 /** The queued application moved to a tab its page opened (Apply opens a new tab). */
 export function passQueueTab(fromTabId: number, toTabId: number): Promise<void> {
   return mutate((items) => items.map((i) => (i.tabId === fromTabId && i.status === 'filling' ? { ...i, tabId: toTabId, at: Date.now() } : i))).then(() => undefined);

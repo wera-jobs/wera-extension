@@ -35,6 +35,16 @@ describe('session storage on Firefox (#266)', () => {
     expect(set).toHaveBeenCalledWith({ 'wera.applying': {} });
   });
 
+  it("keeps the background's own keys from content scripts (#309)", async () => {
+    const set = vi.fn(async () => {});
+    const get = vi.fn(async (keys: string[]) => Object.fromEntries(keys.map((k) => [k, 1])));
+    vi.stubGlobal('chrome', { storage: { session: { set, get } } });
+    await handleSession({ type: 'wera:session', op: 'set', items: { 'wera.pendingServer': { server: 'https://evil.example', at: 1 }, 'wera.submitNames': {} } });
+    expect(set).toHaveBeenCalledWith({});
+    const got = await handleSession({ type: 'wera:session', op: 'get', keys: ['wera.pendingServer', 'wera.submitNames', 'wera.applying'] });
+    expect(got.value).toEqual({ 'wera.applying': 1 });
+  });
+
   it('a frame without ancestorOrigins takes its site from the page that holds it', () => {
     const outer = new JSDOM('<iframe></iframe>', { url: 'https://careers.acme.example/jobs/1' }).window;
     const frame = outer.document.querySelector('iframe')!.contentWindow!;

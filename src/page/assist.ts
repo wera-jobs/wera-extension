@@ -18,7 +18,7 @@ import { log } from '../shared/log';
 import { loadProfileCache } from '../shared/profileCache';
 import { remoteApi } from '../shared/rpc';
 import { loadSettings } from '../shared/settings';
-import { loadSession } from '../shared/storage';
+import { loadServer } from '../shared/storage';
 import { followTheme } from '../shared/theme';
 import type { Applicant, Experience, Education } from '../shared/types';
 import { BASE, el, icon, logoMark, mountShadow } from './ui';
@@ -331,7 +331,7 @@ export function startAssist(doc: Document): () => void {
     box.append(pop);
     place();
 
-    const server = (await loadSession().catch(() => null))?.server;
+    const server = await loadServer().catch(() => null);
     if (!server) {
       list.replaceChildren(el(doc, 'div', { class: 'draft need' }, 'Sign in to Wera first: click the Wera icon in the toolbar.'));
       place();
@@ -460,7 +460,7 @@ export function startAssist(doc: Document): () => void {
       for (const b of actions) b.disabled = true;
       draftBox.className = 'draft wait';
       draftBox.replaceChildren(icon(doc, 'loader', 'i spin'), rework ? 'Reworking…' : 'Drafting from your profile…');
-      const server = (await loadSession().catch(() => null))?.server;
+      const server = await loadServer().catch(() => null);
       if (!server) return show({ text: '', needs: '', error: 'Sign in to Wera first: click the Wera icon in the toolbar.' });
       const ctx = await getContext();
       try {
@@ -501,7 +501,7 @@ export function startAssist(doc: Document): () => void {
     });
 
     // An answer the user gave to the same question before comes first.
-    const server = (await loadSession().catch(() => null))?.server;
+    const server = await loadServer().catch(() => null);
     const savedBank = server ? getBank(server) : Promise.resolve([]);
     // Not an answer that names another company ("Why Stripe?" on Ramp's form).
     const company = (await getContext().catch(() => null))?.posting?.company ?? '';

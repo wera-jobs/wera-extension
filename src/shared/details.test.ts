@@ -5,11 +5,17 @@ import type { Applicant } from './types';
 const blank = { phone: '', willing_to_travel: '', gender: '', race: '', first_name: 'Ada', start_date: '', veteran: '' } as unknown as Applicant;
 
 describe('learnedDetails', () => {
-  it('saves details Wera lacked, as yes/no where the detail is one, and self-identification in the dashboard\'s values', () => {
+  it('saves details Wera lacked, as yes/no where the detail is one', () => {
     expect(learnedDetails(blank, [
-      { purpose: 'phone', value: '512 555 0142' }, { purpose: 'willing_to_travel', value: 'Yes, up to 25%' },
-      { purpose: 'gender', value: 'Woman' }, { purpose: 'full_name', value: 'Ada L' },
-    ])).toEqual({ phone: '512 555 0142', willing_to_travel: 'yes', gender: 'Female' });
+      { purpose: 'phone', value: '512 555 0142' }, { purpose: 'willing_to_travel', value: 'Yes, up to 25%' }, { purpose: 'full_name', value: 'Ada L' },
+    ])).toEqual({ phone: '512 555 0142', willing_to_travel: 'yes' });
+  });
+
+  it('never copies self-identification from a form (#303)', () => {
+    expect(learnedDetails(blank, [
+      { purpose: 'gender', value: 'Woman' }, { purpose: 'race', value: 'Asian' }, { purpose: 'veteran', value: 'I am not a protected veteran' },
+      { purpose: 'disability', value: 'No' }, { purpose: 'hispanic', value: 'No' },
+    ])).toEqual({});
   });
 
   it('never replaces what the details hold, and leaves what it cannot place', () => {

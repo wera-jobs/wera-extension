@@ -41,6 +41,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const SUBMIT_EVENT = 'wera:submit-0123456789abcdef01234567';
+
 describe('an application that starts with the email alone', () => {
   const form = '<label for="e">Email Address</label><input id="e" type="email"><label><input type="checkbox"> I agree with the terms and conditions</label><button>Next</button>';
   const at = (url: string) => new JSDOM(`<!doctype html>${form}`, { url }).window.document;
@@ -279,6 +281,7 @@ describe('on a page', () => {
         id: 'x',
         sendMessage: vi.fn(async (m: { type: string }) => {
           sent.push(m);
+          if (m.type === 'wera:submit-name') return SUBMIT_EVENT;
           return m.type === 'wera:job-submitted' ? submit : null;
         }),
         onMessage: { addListener: vi.fn(), removeListener: vi.fn() },
@@ -400,12 +403,18 @@ describe('on a page', () => {
     expect(sent.filter((m) => m.type === 'wera:panel-ensure').length).toBeGreaterThanOrEqual(2);
   });
 
-  it('tells Wera when a known ATS submit request succeeds (wera:submit-request)', async () => {
+  it("tells Wera when a known ATS submit request succeeds, by the tab's own event only (#309)", async () => {
     const sent = fakeChrome({ state: 'marked', job: { id: 4, title: 'SRE', company: 'Acme', status: 'applied' }, previous: 'saved' });
     document.body.innerHTML = fixture('greenhouse.html');
     run(document, 5);
-    await vi.waitFor(() => expect(sent.some((m) => m.type === 'wera:job-seen')).toBe(true));
-    document.dispatchEvent(new CustomEvent('wera:submit-request', { detail: { url: 'https://job-boards.greenhouse.io/acme/jobs/123', system: 'Greenhouse' } }));
+    await vi.waitFor(() => expect(sent.some((m) => m.type === 'wera:submit-name')).toBe(true));
+    await new Promise((r) => setTimeout(r, 0));
+    const detail = { url: 'https://job-boards.greenhouse.io/acme/jobs/123', system: 'Greenhouse' };
+    // A page script firing the old, public name claims nothing.
+    document.dispatchEvent(new CustomEvent('wera:submit-request', { detail }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sent.filter((m) => m.type === 'wera:job-submitted')).toHaveLength(0);
+    document.dispatchEvent(new CustomEvent(SUBMIT_EVENT, { detail }));
     await vi.waitFor(() => expect(window.__weraPage?.submitted?.state).toBe('marked'));
     expect(sent.filter((m) => m.type === 'wera:job-submitted')).toHaveLength(1);
   });

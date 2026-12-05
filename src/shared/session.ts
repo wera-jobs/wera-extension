@@ -1,6 +1,7 @@
-// chrome.storage.session, wherever Wera runs. Chrome lets content scripts
-// use it (the background opens it to them); Firefox does not (#266), so
-// there the page's panel asks the background, which keeps it.
+// chrome.storage.session, wherever Wera runs. Only the extension's own
+// contexts (the background, its pages) open it directly; content scripts
+// ask the background, which keeps it and passes only what they may use
+// (#266 for Firefox, #309: a page's frame must not reach the sign-in).
 
 export interface SessionArea {
   get(keys: string | string[]): Promise<Record<string, unknown>>;
@@ -23,14 +24,44 @@ const relayed: SessionArea = {
   remove: (keys) => ask<void>({ op: 'remove', keys }),
 };
 
-/** The session area: the browser's own where this context has it, else the background's. */
-export function session(): SessionArea {
-  const own = (globalThis as { chrome?: { storage?: { session?: SessionArea } } }).chrome?.storage?.session;
-  return own?.get ? own : relayed;
+// Whether this context may open the browser's session area: Chrome gives
+// content scripts the object but refuses its calls while it is closed to
+// them, as Wera keeps it (#309); Firefox leaves it out (#266).
+let ownWorks: boolean | null = null;
+
+const own = () => (globalThis as { chrome?: { storage?: { session?: SessionArea } } }).chrome?.storage?.session;
+
+async function viaOwnOrRelay<T>(op: (a: SessionArea) => Promise<T>): Promise<T> {
+  const area = own();
+  if (area?.get && ownWorks !== false) {
+    try {
+      const out = await op(area);
+      ownWorks = true;
+      return out;
+    } catch (e) {
+      if (ownWorks === true || !/not allowed|access/i.test(e instanceof Error ? e.message : String(e))) throw e;
+      ownWorks = false;
+    }
+  }
+  return op(relayed);
 }
 
-/** Only Wera's own keys pass through the background. */
-const mine = (k: string) => k.startsWith('wera.');
+const either: SessionArea = {
+  get: (keys) => viaOwnOrRelay((a) => a.get(keys)),
+  set: (items) => viaOwnOrRelay((a) => a.set(items)),
+  remove: (keys) => viaOwnOrRelay((a) => a.remove(keys)),
+};
+
+/** The session area: the browser's own where this context may open it, else the background's. */
+export function session(): SessionArea {
+  return own()?.get ? either : relayed;
+}
+
+// Keys content scripts never read or write: where a signed-out sign-in may come from.
+const BACKGROUND_ONLY = new Set(['wera.pendingServer', 'wera.submitNames']);
+
+/** Only Wera's own keys pass through the background, and not the background's own. */
+const mine = (k: string) => k.startsWith('wera.') && !BACKGROUND_ONLY.has(k);
 
 /** The background's side of the relay (for Firefox's content scripts). */
 export async function handleSession(msg: SessionRequest): Promise<{ ok: boolean; value?: unknown; error?: string }> {

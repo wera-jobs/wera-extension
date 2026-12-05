@@ -195,9 +195,23 @@ describe('job requests in the background', () => {
     const keys = await handleJobRequest({ type: 'wera:job-learn', entries: [
       { purpose: 'gender', value: 'Woman' }, { purpose: 'race', value: 'Asian' }, { purpose: 'veteran', value: 'I am on active duty' }, { purpose: 'phone', value: '512 555 0142' },
     ] }, TAB, URL1);
-    expect(keys).toEqual(['gender', 'phone']);
-    expect(saved).toMatchObject({ first_name: 'Ada', gender: 'Female', race: 'White', veteran: '', phone: '512 555 0142' });
+    // Self-identification is never learned from a form (#303).
+    expect(keys).toEqual(['phone']);
+    expect(saved).toMatchObject({ first_name: 'Ada', gender: '', race: 'White', veteran: '', phone: '512 555 0142' });
     expect((chrome.storage.session.remove as ReturnType<typeof vi.fn>).mock.calls).toContainEqual(['wera.profileCache']);
+  });
+
+  it('learns nothing, details or answers, with Remember my answers off (#303)', async () => {
+    setup({ settings: { learn: false } });
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push(`${init.method ?? 'GET'} ${url}`);
+      return new Response(JSON.stringify({ applicant: { first_name: 'Ada', phone: '' }, saved: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }));
+    const keys = await handleJobRequest({ type: 'wera:job-learn', entries: [{ purpose: 'phone', value: '512 555 0142' }],
+      answers: [{ question: 'Why us?', answer: 'Robots', kind: 'text', company: '' }] }, TAB, URL1);
+    expect(keys).toEqual([]);
+    expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
   });
 
   it('keeps job context across cross-origin Apply redirects to an ATS matching the company or role', async () => {

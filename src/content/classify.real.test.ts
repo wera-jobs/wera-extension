@@ -39,6 +39,8 @@ function proposed(label: string, kind: Kind, options: string[], opts = {}): stri
   return planForm(document, me, opts).fields[0]!.value;
 }
 
+const STRIPE_YEARS = ['None - I am a new grad.', '0 - 1 years (not including internships)', '1 - 4 years', '5 - 10 years', '10+ years'];
+
 describe('what real forms ask', () => {
   it('knows a start date however it is asked', () => {
     expect(at('When is the earliest you would want to start working with us?')).toBe('start_date');
@@ -52,6 +54,18 @@ describe('what real forms ask', () => {
     expect(at('Do you now or will you ever need sponsorship (i.e. a work visa)?', 'radio', YES_NO)).toBe('needs_sponsorship');
     expect(at('Are you legally authorized to work in the U.S. for any employer?', 'radio', YES_NO)).toBe('authorized_to_work');
     expect(proposed('Are you legally authorized to work in the U.S. for any employer?', 'radio', YES_NO)).toBe('Yes');
+  });
+
+  it("picks the years bucket for the person's total years (#306)", () => {
+    const stripe = 'How many years of experience full time, industry do you have as a software engineer? (not counting internships or school work)';
+    expect(proposed(stripe, 'radio', STRIPE_YEARS)).toBe('5 - 10 years');
+    const withYears = (years: string) => {
+      at(stripe, 'radio', STRIPE_YEARS);
+      return planForm(document, { ...me, years_experience: years }).fields[0]!.value;
+    };
+    expect(withYears('3')).toBe('1 - 4 years');
+    expect(withYears('0')).toBe('None - I am a new grad.');
+    expect(withYears('12')).toBe('10+ years');
   });
 
   it('leaves to the AI what asks more than the detail it mentions', () => {
@@ -111,6 +125,11 @@ describe('what real forms ask', () => {
   it('still knows the plain questions', () => {
     for (const [label, kind, options, want] of [
       ['How many years of experience do you have?', 'text', [], 'years_experience'],
+      // Stripe's Greenhouse form, 4 Dec (#306).
+      ['How many years of experience full time, industry do you have as a software engineer? (not counting internships or school work)', 'radio', STRIPE_YEARS, 'years_experience'],
+      ['How many years of professional experience do you have?', 'select', ['0-2', '3-5', '6+'], 'years_experience'],
+      ['How many years of relevant work experience do you have?', 'text', [], 'years_experience'],
+      ['Years of full-time, paid experience', 'text', [], 'years_experience'],
       // Work rights, in the wordings live forms use (19 Nov live test and the systems' own phrasing).
       ['Will you now or in the future require Notion to sponsor an immigration case in order to employ you?', 'radio', YES_NO, 'needs_sponsorship'],
       ['Will you require a work permit to work in Germany?', 'radio', YES_NO, 'needs_sponsorship'],

@@ -11,6 +11,7 @@
 // Prints {"ran_on", "systems": [...]} for `wera live-test import`, and keeps
 // each posting's fields in out/. The score is the share of required fields
 // filled.
+import { summarize } from './live-test-summary.mjs';
 import { chromium } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
@@ -106,6 +107,10 @@ const READ = () => {
   for (const e of document.querySelectorAll('input,select,textarea')) {
     if (['hidden', 'submit', 'button', 'search', 'image', 'reset'].includes(e.type) || e.closest('wera-panel,wera-assist')) continue;
     if (!seen(e) && e.type !== 'radio' && e.type !== 'checkbox') continue;
+    const label = (e.labels?.[0]?.textContent ?? e.getAttribute('aria-label') ?? e.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    // react-select's required shim: an unlabelled input hidden from people and the keyboard,
+    // beside the real control (counted on its own). It is not a field (#308).
+    if (!label && e.type !== 'radio' && e.type !== 'checkbox' && (e.getAttribute('aria-hidden') === 'true' || e.tabIndex === -1)) continue;
     const key = (e.type === 'radio' || e.type === 'checkbox') && e.name ? `g:${e.name}` : `f:${groups.size}`;
     const required = e.required || e.getAttribute('aria-required') === 'true';
     // A dropdown's search box (react-select and the like) stays empty: its choice shows beside it.
@@ -116,7 +121,6 @@ const READ = () => {
       return !!box?.textContent?.trim() && !box.querySelector('[class*="placeholder" i]');
     };
     const filled = e.tagName === 'SELECT' ? !!e.value : e.type === 'radio' || e.type === 'checkbox' ? e.checked : e.type === 'file' ? (e.files?.length ?? 0) > 0 : !!e.value.trim() || shown();
-    const label = (e.labels?.[0]?.textContent ?? e.getAttribute('aria-label') ?? e.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
     const g = groups.get(key) ?? { kind: e.type || e.tagName.toLowerCase(), label, required: false, filled: false };
     groups.set(key, { ...g, required: g.required || required, filled: g.filled || filled });
   }
@@ -155,16 +159,4 @@ for (const job of postings) {
 }
 await ctx.close();
 
-const systems = Object.keys(BOARDS).map((system) => {
-  const mine = runs.filter((r) => r.system === system);
-  const fields = mine.flatMap((r) => r.fields);
-  const required = fields.filter((f) => f.required);
-  return {
-    system, postings: mine.length, failed: mine.filter((r) => !r.ok).length,
-    fields: fields.length, filled: fields.filter((f) => f.filled).length,
-    // A posting that failed to fill counts as none of its required fields filled: at least one.
-    required: required.length + mine.filter((r) => !r.ok).length,
-    required_filled: required.filter((f) => f.filled).length,
-  };
-}).filter((s) => s.postings > 0);
-console.log(JSON.stringify({ ran_on: new Date().toISOString().slice(0, 10), systems }));
+console.log(JSON.stringify(summarize(runs, Object.keys(BOARDS), new Date().toISOString().slice(0, 10))));

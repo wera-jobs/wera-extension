@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, splitNeedsInput, unsupportedNote, WeraApi } from './api';
+import { ApiError, QUICK_MS, SLOW_MS, splitNeedsInput, timeoutFor, unsupportedNote, WeraApi } from './api';
 import { normalizeServer } from './storage';
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -24,6 +24,45 @@ describe('WeraApi', () => {
     await expect(api.addJob({} as never)).rejects.toMatchObject({ status: 422, message: 'company and title are required' });
     const down = new WeraApi('https://w', 't', vi.fn().mockRejectedValue(new TypeError('failed')));
     await expect(down.me()).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it('gives up on a server that never answers, and says so (#304)', async () => {
+    // A fetcher that hangs until its signal fires, as a stalled tunnel does.
+    const hang = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new DOMException('timed out', 'TimeoutError')));
+    }));
+    vi.useFakeTimers();
+    try {
+      const api = new WeraApi('https://w', 't', hang as unknown as typeof fetch);
+      const me = api.me();
+      const pdf = api.coverLetterPdf(9);
+      const meCheck = expect(me).rejects.toMatchObject({ status: 0, message: expect.stringContaining("didn't answer within 20 seconds") });
+      const pdfCheck = expect(pdf).rejects.toMatchObject({ message: expect.stringContaining('within 120 seconds') });
+      await vi.advanceTimersByTimeAsync(SLOW_MS + 1);
+      await meCheck;
+      await pdfCheck;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the server's reason when a PDF cannot be made (#305)", async () => {
+    const api = new WeraApi('https://w', 't', vi.fn().mockResolvedValue(json(503, { error: 'cover letters are not configured on this server' })));
+    await expect(api.coverLetterPdf(9)).rejects.toMatchObject({ status: 503, message: 'cover letters are not configured on this server' });
+    const html = new WeraApi('https://w', 't', vi.fn().mockResolvedValue(new Response('<html>bad gateway</html>', { status: 502, statusText: 'Bad Gateway' })));
+    await expect(html.coverLetterPdf(9)).rejects.toMatchObject({ status: 502, message: '502 Bad Gateway' });
+  });
+
+  it('gives AI work and PDFs longer than reads', () => {
+    expect(timeoutFor('/api/auth/me')).toBe(QUICK_MS);
+    expect(timeoutFor('/api/ext/jobs/lookup?url=x')).toBe(QUICK_MS);
+    expect(timeoutFor('/api/ext/autofill')).toBe(SLOW_MS);
+    expect(timeoutFor('/api/ext/autofill-runs')).toBe(QUICK_MS);
+    expect(timeoutFor('/api/ext/answer')).toBe(SLOW_MS);
+    expect(timeoutFor('/api/jobs/12/cover-letter')).toBe(SLOW_MS);
+    expect(timeoutFor('/api/jobs/12/cover-letter/pdf?download=1')).toBe(SLOW_MS);
+    expect(timeoutFor('/api/resumes/7/pdf?download=1')).toBe(SLOW_MS);
+    expect(timeoutFor('/api/resumes/7/fit')).toBe(SLOW_MS);
   });
 
   it('returns null for a missing letter or resume', async () => {

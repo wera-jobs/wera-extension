@@ -219,7 +219,8 @@ describe('fillForm on harder forms', () => {
       <div><label for="g">Gender</label><div class="select__control"><div class="select__single-value">Woman</div>
         <input id="g" role="combobox" aria-autocomplete="list"></div></div>
       <div><label for="sch">School</label><div class="select__control"><input id="sch" role="combobox" aria-autocomplete="list"></div></div>`;
-    const out = await fillForm(document, ada, {});
+    // A one-word school keeps the searches few: each that finds nothing waits for slow results.
+    const out = await fillForm(document, { ...ada, school: 'Rice' }, {});
     expect(out.find((r) => r.label === 'Gender')!.status).toBe('already');
     expect(out.find((r) => r.label === 'School')).toMatchObject({ status: 'review', note: 'pick the matching option' });
     expect((document.getElementById('sch') as HTMLInputElement).value).toBe('');

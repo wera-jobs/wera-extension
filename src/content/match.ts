@@ -112,6 +112,11 @@ function parseNums(text: string): number[] {
 function rangeOption(options: Option[], value: string): Option | null {
   const n = parseNums(value)[0] ?? NaN;
   if (!Number.isFinite(n)) return null;
+  // No years: the option that says so ("None - I am a new grad.") before a "0 - 1 years" range (#306).
+  if (n === 0) {
+    const none = options.find((o) => /^(none|no experience)\b|\bnew grad/i.test(o.label.trim()));
+    if (none) return none;
+  }
   let lower: Option | null = null;
   let lowerHi = -Infinity;
   let bestPlus: Option | null = null;
@@ -178,8 +183,51 @@ function sameAddress(real: Option[], value: string): Option | null {
 const NAMED = new Set<FieldPurpose>(['school', 'edu_school', 'major', 'edu_major', 'current_company', 'exp_company', 'how_heard']);
 // Proper names: the option must name the same school, subject or employer, never a namesake with more
 // words ("State University" is not "Adams State University"). No match leaves it to the person.
+// How people shorten schools, and what a bare name with several campuses means: the
+// names school lists use (Greenhouse's: "University of Texas - Austin"), #307.
+const SCHOOL_NAMES: [RegExp, string][] = [
+  [/^ut[ -]austin$|^utexas$/, 'University of Texas at Austin'],
+  [/^ut[ -]dallas$|^utd$/, 'University of Texas at Dallas'],
+  [/^ut[ -]arlington$|^uta$/, 'University of Texas at Arlington'],
+  [/^ut[ -]san antonio$|^utsa$/, 'University of Texas at San Antonio'],
+  [/^ucla$|^uc los angeles$/, 'University of California at Los Angeles'],
+  [/^ucsd$|^uc san diego$/, 'University of California at San Diego'],
+  [/^ucsb$|^uc santa barbara$/, 'University of California at Santa Barbara'],
+  [/^uci$|^uc irvine$/, 'University of California at Irvine'],
+  [/^ucd$|^uc davis$/, 'University of California at Davis'],
+  [/^uc berkeley$|^berkeley$|^cal$/, 'University of California at Berkeley'],
+  [/^mit$/, 'Massachusetts Institute of Technology'],
+  [/^caltech$/, 'California Institute of Technology'],
+  [/^georgia tech$|^gatech$/, 'Georgia Institute of Technology'],
+  [/^cmu$/, 'Carnegie Mellon University'],
+  [/^uiuc$|^university of illinois$|^university of illinois urbana champaign$/, 'University of Illinois at Urbana-Champaign'],
+  [/^usc$/, 'University of Southern California'],
+  [/^nyu$/, 'New York University'],
+  [/^upenn$|^penn$/, 'University of Pennsylvania'],
+  [/^penn state( university)?$|^pennsylvania state university$/, 'Pennsylvania State University at University Park'],
+  [/^umich$|^university of michigan$|^university of michigan ann arbor$/, 'University of Michigan at Ann Arbor'],
+  [/^unc$|^unc chapel hill$|^university of north carolina$/, 'University of North Carolina at Chapel Hill'],
+  [/^umd$|^university of maryland$/, 'University of Maryland at College Park'],
+  [/^(the )?ohio state( university)?$|^osu$/, 'Ohio State University at Columbus'],
+  [/^purdue( university)?$/, 'Purdue University at West Lafayette'],
+  [/^uw madison$|^university of wisconsin$/, 'University of Wisconsin at Madison'],
+  [/^texas a ?m( university)?$|^tamu$/, 'Texas A&M University at College Station'],
+  [/^jhu$/, 'Johns Hopkins University'],
+  [/^rutgers( university)?( new brunswick)?$/, 'Rutgers, the State University of New Jersey - New Brunswick'],
+  [/^stony brook( university)?$|^suny stony brook$/, 'Stony Brook University - SUNY'],
+  [/^gwu$/, 'George Washington University'],
+  [/^asu$/, 'Arizona State University'],
+];
+
+/** The school's full name for a known short form ("UT Austin", "UCLA"); otherwise the name as written. */
+export function schoolFullName(name: string): string {
+  const key = norm(name.replace(/^the\s+/i, '').replace(/&/g, ' '));
+  return SCHOOL_NAMES.find(([re]) => re.test(key))?.[1] ?? name;
+}
+
 const PROPER = new Set<FieldPurpose>(['school', 'edu_school', 'major', 'edu_major', 'current_company', 'exp_company']);
 const FILLER = new Set(['the', 'of', 'at', 'in', 'and', 'for', 'a', 'an', 'university', 'college', 'school', 'institute', 'inc', 'llc', 'ltd', 'co', 'corp', 'corporation', 'company', 'main', 'campus']);
+const KIND_WORDS = new Set(['university', 'college', 'institute', 'school']);
 const foldWord = (w: string) => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
 const nameWords = (s: string) => {
   // Preserve "A&M" -> "am", "A&T" -> "at", expand "St." -> "saint", "Mt." -> "mount", and strip trailing ", TX" state codes.
@@ -204,7 +252,12 @@ function sameName(real: Option[], value: string, most = 2): Option | null {
   let best: Option | null = null;
   let bestExtra = Infinity;
   let tie = false;
+  // A university is not a college of the same place ("University of Texas" is not "Texas College").
+  const kind = (t: string) => new Set(norm(t).split(' ').filter((w) => KIND_WORDS.has(w)));
+  const wantKind = kind(value);
   for (const o of real) {
+    const optKind = kind(o.label);
+    if (wantKind.size && optKind.size && ![...wantKind].some((k) => optKind.has(k))) continue;
     const words = nameWords(o.label);
     const bare = /\([^)]*\)/.test(o.label) ? nameWords(stripParens(o.label)) : null;
     let extra = Infinity;
@@ -248,11 +301,12 @@ function meaningOption(real: Option[], value: string, purpose: FieldPurpose | nu
       if (sameLevel.length) return sameDegree(sameLevel, value);
     }
   }
+  // Numbers in ranges first: "6" years is not June, whatever "1 - 4 years" looks like as a month (#306).
+  if (purpose === 'years_experience' || purpose === 'gpa' || purpose === 'edu_gpa' || purpose === 'salary_expectation') return rangeOption(answers, value);
   const month = monthOf(value);
   if (month && answers.some((o) => monthOf(o.label) || monthOf(o.value))) {
     return answers.find((o) => monthOf(o.label) === month || monthOf(o.value) === month) ?? null;
   }
-  if (purpose === 'years_experience' || purpose === 'gpa' || purpose === 'edu_gpa' || purpose === 'salary_expectation') return rangeOption(answers, value);
   return null;
 }
 
@@ -305,7 +359,7 @@ export function veteranOption(options: Option[], status: string): Option | null 
 }
 
 /** Picks the option that means value (or its first alternative that fits), or null. */
-export function matchOption(options: Option[], value: string, purpose: FieldPurpose | null): Option | null {
+export function matchOption(options: Option[], value: string, purpose: FieldPurpose | null, expanded = false): Option | null {
   const alts = alternatives(value);
   if (alts.length > 1) {
     for (const alt of alts) {
@@ -316,6 +370,11 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
   }
   const real = options.filter((o) => norm(o.label) !== '' && !isPlaceholderOption(o.label));
   if (!value) return null;
+  // The school as written first ("Texas A&M University" may be in the list as is), then its full name.
+  if (!expanded && (purpose === 'school' || purpose === 'edu_school')) {
+    const full = schoolFullName(value);
+    if (full !== value) return matchOption(options, value, purpose, true) ?? matchOption(options, full, purpose, true);
+  }
   if (purpose === 'veteran') return veteranOption(real, value);
   const v = norm(value);
   if (v === 'decline') return real.find((o) => DECLINE.test(o.label)) ?? null;
@@ -372,7 +431,9 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
       if (norm(name) === v) wanted.add(abbr.toLowerCase());
     }
   }
-  const exact = real.find((o) => wanted.has(norm(o.label)) || wanted.has(norm(o.value)));
+  // A number of years or a GPA is matched by what the option says: its value may be its position ("3" is the fourth option, #306).
+  const byLabel = purpose === 'years_experience' || purpose === 'gpa' || purpose === 'edu_gpa' || purpose === 'salary_expectation';
+  const exact = real.find((o) => wanted.has(norm(o.label)) || (!byLabel && wanted.has(norm(o.value))));
   if (exact) return exact;
   if (purpose === 'address') return sameAddress(real, value);
   if (purpose === 'location' || purpose === 'city') {

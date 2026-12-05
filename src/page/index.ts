@@ -107,6 +107,7 @@ export function watchForJobs(doc: Document, delay = 1200): () => void {
   }
   let shownFor = '';
   let sawForm = false;
+  let stopped = false;
   let submittedFor = '';
   // Pages that are not job pages are read for a confirmation only for a while after they load.
   let looks = 0;
@@ -147,7 +148,10 @@ export function watchForJobs(doc: Document, delay = 1200): () => void {
     if (doc.hidden && !queued) return;
     const kind = pageKind(doc);
     idle = kind ? 0 : idle + 1;
-    if (kind === 'form') sawForm = true;
+    if (kind === 'form') {
+      sawForm = true;
+      listenForSubmits();
+    }
     if (looksFor !== doc.location.href) {
       looksFor = doc.location.href;
       looks = 0;
@@ -229,7 +233,17 @@ export function watchForJobs(doc: Document, delay = 1200): () => void {
   };
   doc.addEventListener('click', onClick, true);
   doc.addEventListener('submit', onSubmit, true);
-  doc.addEventListener('wera:submit-request', onSubmitRequest);
+  // The watcher's event has a name of the tab's own, asked for once a form shows (#309).
+  let submitName = '';
+  const listenForSubmits = () => {
+    if (submitName) return;
+    submitName = 'asking';
+    void ask<string>({ type: 'wera:submit-name' }).then((name) => {
+      if (typeof name !== 'string' || !name.startsWith('wera:submit-') || stopped) return;
+      submitName = name;
+      doc.addEventListener(name, onSubmitRequest);
+    });
+  };
   if (top) chrome.runtime.onMessage?.addListener(onConfirmed);
   // Watched from the document itself: a page that swaps its body or <html> is still seen.
   const obs = new MutationObserver(schedule);
@@ -239,7 +253,8 @@ export function watchForJobs(doc: Document, delay = 1200): () => void {
   function stop() {
     doc.removeEventListener('click', onClick, true);
     doc.removeEventListener('submit', onSubmit, true);
-    doc.removeEventListener('wera:submit-request', onSubmitRequest);
+    stopped = true;
+    if (submitName.startsWith('wera:')) doc.removeEventListener(submitName, onSubmitRequest);
     if (top) chrome.runtime.onMessage?.removeListener(onConfirmed);
     obs.disconnect();
     doc.removeEventListener('visibilitychange', schedule);

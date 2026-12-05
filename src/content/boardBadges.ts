@@ -20,8 +20,11 @@ function clean(s: string | null | undefined, max = 140): string {
 
 function linkedInCards(doc: Document): BoardCard[] {
   const out: BoardCard[] = [];
-  const cards = doc.querySelectorAll<HTMLElement>('li[data-occludable-job-id], div.job-card-container[data-job-id], li.jobs-search-results__list-item');
+  const CARD = 'li[data-occludable-job-id], div.job-card-container[data-job-id], li.jobs-search-results__list-item';
+  const cards = doc.querySelectorAll<HTMLElement>(CARD);
   for (const el of cards) {
+    // LinkedIn nests one card's container in its list item: one badge, on the outer one (#312).
+    if (el.parentElement?.closest(CARD)) continue;
     const link = el.querySelector<HTMLAnchorElement>('a[href*="/jobs/view/"]');
     const id = el.getAttribute('data-occludable-job-id') || el.getAttribute('data-job-id') || /\/jobs\/view\/(?:[a-z0-9%-]+-)?(\d+)/i.exec(link?.getAttribute('href') ?? '')?.[1] || '';
     if (!id) continue;
