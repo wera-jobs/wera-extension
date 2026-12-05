@@ -18,6 +18,8 @@ export interface JobDraft {
   expires?: string;
   /** Where the fields came from. */
   source: 'page-data' | 'ai' | 'manual';
+  /** Where the page's Apply button leads, so Wera can find the company's job board. */
+  apply_url?: string;
 }
 
 /** Application details (mirrors the API's applicant). */
@@ -261,6 +263,8 @@ export interface PageInfo {
   traps?: Trap[];
   /** The words on the page's Apply button, when it has one. */
   apply?: string;
+  /** Where that button leads, when it is a link: a hint for the company's job board (Wera #369). */
+  applyUrl?: string;
 }
 
 /** A file to put in a form's upload (a PDF). */
