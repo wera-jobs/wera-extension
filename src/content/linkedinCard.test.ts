@@ -1,6 +1,6 @@
 import { JSDOM } from 'jsdom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { watchLinkedInCard } from './linkedinCard';
+import { linkedInBrowsing, watchLinkedInCard } from './linkedinCard';
 
 // The LinkedIn job detail pane, enough for readLinkedInJob.
 function linkedInPage(title = 'Backend Engineer', company = 'Acme') {
@@ -15,7 +15,9 @@ function linkedInPage(title = 'Backend Engineer', company = 'Acme') {
   return dom.window.document;
 }
 
-const card = (doc: Document) => doc.querySelector<HTMLElement>('[data-wera-li-card]');
+// The card lives in its host's shadow root.
+const card = (doc: Document) => doc.querySelector<HTMLElement>('[data-wera-li-card]')?.shadowRoot ?? null;
+const buttons = (doc: Document) => [...(card(doc)?.querySelectorAll('button') ?? [])];
 
 describe('the LinkedIn inline card (#302)', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -36,7 +38,7 @@ describe('the LinkedIn inline card (#302)', () => {
     const doc = linkedInPage();
     const stop = watchLinkedInCard(doc);
     const save = await vi.waitFor(() => {
-      const b = [...doc.querySelectorAll('button')].find((x) => x.textContent === 'Save to Wera');
+      const b = buttons(doc).find((x) => x.textContent === 'Save to Wera');
       expect(b).toBeTruthy();
       return b!;
     });
@@ -52,7 +54,7 @@ describe('the LinkedIn inline card (#302)', () => {
     const doc = linkedInPage();
     const stop = watchLinkedInCard(doc);
     const save = await vi.waitFor(() => {
-      const b = [...doc.querySelectorAll('button')].find((x) => x.textContent === 'Save to Wera');
+      const b = buttons(doc).find((x) => x.textContent === 'Save to Wera');
       expect(b).toBeTruthy();
       return b!;
     });
@@ -88,5 +90,78 @@ describe('the LinkedIn inline card (#302)', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(card(doc)?.textContent).toContain('Wera 61% Match');
     stop();
+  });
+
+  it('keeps LinkedIn\'s styles out with a shadow root', async () => {
+    vi.stubGlobal('chrome', { runtime: { id: 'x', sendMessage: vi.fn(async () => []) } });
+    const doc = linkedInPage();
+    const stop = watchLinkedInCard(doc);
+    await vi.waitFor(() => expect(card(doc)).not.toBeNull());
+    expect(doc.querySelector('[data-wera-li-card]')!.children).toHaveLength(0);
+    expect(card(doc)!.querySelector('style')?.textContent).toContain(':host');
+    stop();
+  });
+
+  it('opens a skills list read from the posting, once per job (#301)', async () => {
+    const sendMessage = vi.fn(async (m: { type: string }) => (m.type === 'wera:job-skills' ? { matched: ['Go', 'Postgres'], missing: ['Kafka'], percent: 67 } : []));
+    vi.stubGlobal('chrome', { runtime: { id: 'x', sendMessage } });
+    const doc = linkedInPage();
+    const stop = watchLinkedInCard(doc);
+    const toggle = await vi.waitFor(() => {
+      const b = buttons(doc).find((x) => x.textContent?.startsWith('Skills'));
+      expect(b).toBeTruthy();
+      return b!;
+    });
+    expect(card(doc)!.querySelector<HTMLElement>('.skills')!.hidden).toBe(true);
+    toggle.click();
+    await vi.waitFor(() => expect(card(doc)!.querySelector('.skills')!.textContent).toContain('Your resume lacks (1)'));
+    expect(card(doc)!.querySelector('.skills')!.textContent).toContain('Postgres');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'wera:job-skills', title: 'Backend Engineer', description: expect.stringContaining('Postgres') }));
+    toggle.click();
+    toggle.click();
+    await vi.waitFor(() => expect(card(doc)!.querySelector('.skills')!.textContent).toContain('Kafka'));
+    expect(sendMessage.mock.calls.filter(([m]) => (m).type === 'wera:job-skills')).toHaveLength(1);
+    stop();
+  });
+
+  it('says how to see skills when there is no resume', async () => {
+    vi.stubGlobal('chrome', { runtime: { id: 'x', sendMessage: vi.fn(async () => null) } });
+    const doc = linkedInPage('SRE', 'Nowhere Inc');
+    const stop = watchLinkedInCard(doc);
+    const toggle = await vi.waitFor(() => {
+      const b = buttons(doc).find((x) => x.textContent?.startsWith('Skills'));
+      expect(b).toBeTruthy();
+      return b!;
+    });
+    toggle.click();
+    await vi.waitFor(() => expect(card(doc)!.querySelector('.skills')!.textContent).toContain('Add a resume'));
+    stop();
+  });
+
+  it('Tailor resume opens the panel on the job', async () => {
+    const sendMessage = vi.fn(async () => []);
+    vi.stubGlobal('chrome', { runtime: { id: 'x', sendMessage } });
+    const doc = linkedInPage();
+    const stop = watchLinkedInCard(doc);
+    const tailor = await vi.waitFor(() => {
+      const b = buttons(doc).find((x) => x.textContent === 'Tailor resume');
+      expect(b).toBeTruthy();
+      return b!;
+    });
+    tailor.click();
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'wera:panel-ensure', open: true });
+    stop();
+  });
+});
+
+describe('linkedInBrowsing', () => {
+  it('is LinkedIn job searches, collections and postings only', () => {
+    expect(linkedInBrowsing('https://www.linkedin.com/jobs/view/4242/')).toBe(true);
+    expect(linkedInBrowsing('https://www.linkedin.com/jobs/search/?keywords=sre')).toBe(true);
+    expect(linkedInBrowsing('https://www.linkedin.com/jobs/collections/recommended/')).toBe(true);
+    expect(linkedInBrowsing('https://www.linkedin.com/feed/')).toBe(false);
+    expect(linkedInBrowsing('https://jobs.lever.co/acme/1')).toBe(false);
+    expect(linkedInBrowsing('not a url')).toBe(false);
   });
 });
