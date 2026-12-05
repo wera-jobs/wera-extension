@@ -258,6 +258,30 @@ export class ApiError extends Error {
   }
 }
 
+// How long a request may take before the panel says the server did not
+// answer (#304): a hung server or tunnel otherwise leaves it spinning.
+// AI work (filling, answers, letters, resumes, extraction) and PDFs get
+// longer; everything else is a quick database read or write.
+const SLOW = /^\/api\/(ext\/(autofill$|answer|extract|keywords)|jobs\/\d+\/(cover-letter|resume|keywords)|resumes\/(import|preview|suggest-bullet|\d+\/fit)|ext\/jobs$)|\/pdf(\?|$)/;
+export const QUICK_MS = 20_000;
+export const SLOW_MS = 120_000;
+
+export function timeoutFor(path: string): number {
+  return SLOW.test(path) ? SLOW_MS : QUICK_MS;
+}
+
+/** The request ran out of time. */
+function isTimeout(err: unknown): boolean {
+  return err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError');
+}
+
+/** A signal that fires after ms, and a stop for when the request is done (the body read included). */
+function deadline(ms: number): { signal: AbortSignal; done: () => void } {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(new DOMException(`no answer in ${ms} ms`, 'TimeoutError')), ms);
+  return { signal: c.signal, done: () => clearTimeout(t) };
+}
+
 /**
  * The Wera API, called from the side panel (an extension page with host
  * permission for the server, so no CORS) with the extension's bearer token.
@@ -272,14 +296,24 @@ export class WeraApi {
   ) {}
 
   private async call<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const ms = timeoutFor(path);
+    const limit = deadline(ms);
+    try {
+      return await this.request<T>(path, init, ms, init.signal ?? limit.signal);
+    } finally {
+      limit.done();
+    }
+  }
+
+  private async request<T>(path: string, init: RequestInit, ms: number, signal: AbortSignal): Promise<T> {
     const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
     if (this.token) headers.Authorization = `Bearer ${this.token}`;
     if (init.body != null) headers['Content-Type'] = 'application/json';
     let res: Response;
     try {
-      res = await this.fetcher(`${this.server}${path}`, { ...init, headers, credentials: 'omit' });
-    } catch {
-      throw this.unreachable();
+      res = await this.fetcher(`${this.server}${path}`, { ...init, headers, credentials: 'omit', signal });
+    } catch (err) {
+      throw isTimeout(err) ? this.timedOut(ms) : this.unreachable();
     }
     if (!res.ok) {
       let msg = `${res.status} ${res.statusText}`;
@@ -292,7 +326,16 @@ export class WeraApi {
     }
     if (init.method && init.method !== 'GET' && !READ_ONLY.test(path)) this.onChange?.(path);
     if (res.status === 204) return undefined as T;
-    return (await res.json()) as T;
+    try {
+      return (await res.json()) as T;
+    } catch (err) {
+      if (isTimeout(err)) throw this.timedOut(ms);
+      throw err;
+    }
+  }
+
+  private timedOut(ms: number) {
+    return new ApiError(0, `Wera didn't answer within ${Math.round(ms / 1000)} seconds. Try again; if it keeps happening, the server may be down.`);
   }
 
   private unreachable() {
@@ -586,11 +629,23 @@ export class WeraApi {
   }
 
   private async download(path: string, fallback = 'resume.pdf'): Promise<{ name: string; base64: string } | null> {
+    const ms = timeoutFor(path);
+    const limit = deadline(ms);
+    try {
+      return await this.fetchFile(path, fallback, ms, limit.signal);
+    } catch (err) {
+      throw isTimeout(err) ? this.timedOut(ms) : err;
+    } finally {
+      limit.done();
+    }
+  }
+
+  private async fetchFile(path: string, fallback: string, ms: number, signal: AbortSignal): Promise<{ name: string; base64: string } | null> {
     let res: Response;
     try {
-      res = await this.fetcher(`${this.server}${path}`, { headers: { Authorization: `Bearer ${this.token}` }, credentials: 'omit' });
-    } catch {
-      throw this.unreachable();
+      res = await this.fetcher(`${this.server}${path}`, { headers: { Authorization: `Bearer ${this.token}` }, credentials: 'omit', signal });
+    } catch (err) {
+      throw isTimeout(err) ? this.timedOut(ms) : this.unreachable();
     }
     if (res.status === 404) return null;
     if (!res.ok) throw new ApiError(res.status, res.status === 401 ? 'unauthorized' : `${res.status} ${res.statusText}`);
