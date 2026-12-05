@@ -25,6 +25,24 @@ function chip(doc: Document, text: string, bg: string, fg: string, title = ''): 
   return el;
 }
 
+/** Whether a link leaves LinkedIn for the company's own site (false for a malformed one). */
+function companySite(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return /^https?:$/.test(u.protocol) && !HOST.test(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function markSaved(btn: HTMLButtonElement): void {
+  btn.disabled = true;
+  btn.textContent = 'Saved';
+  btn.style.background = '#dbeafe';
+  btn.style.color = '#1e40af';
+  btn.style.borderColor = '#bfdbfe';
+}
+
 function renderCard(doc: Document, host: HTMLElement, draft: JobDraft, res: BadgeResult | null): void {
   const key = `${draft.url}|${draft.title}|${draft.company}`;
   let card = host.querySelector<HTMLElement>(`[${CARD_ATTR}]`);
@@ -52,7 +70,7 @@ function renderCard(doc: Document, host: HTMLElement, draft: JobDraft, res: Badg
   if (res?.early) card.appendChild(chip(doc, 'Early applicant', '#fef3c7', '#92400e'));
   if (res?.repost) card.appendChild(chip(doc, 'Applied before', '#fee2e2', '#991b1b'));
 
-  if (res?.applyUrl && !HOST.test(new URL(res.applyUrl).hostname)) {
+  if (res?.applyUrl && companySite(res.applyUrl)) {
     const a = doc.createElement('a');
     a.href = res.applyUrl;
     a.target = '_blank';
@@ -75,13 +93,10 @@ function renderCard(doc: Document, host: HTMLElement, draft: JobDraft, res: Badg
       e.stopPropagation();
       saveBtn.disabled = true;
       saveBtn.textContent = 'Saving...';
-      void sendSafe({ type: 'wera:job-board-save', item: { key, url: draft.url, title: draft.title, company: draft.company, text: draft.description || `${draft.title} ${draft.company}` } }).then((reply) => {
-        const r = reply as { ok?: boolean } | null;
-        if (r?.ok) {
-          saveBtn.textContent = 'Saved';
-          saveBtn.style.background = '#dbeafe';
-          saveBtn.style.color = '#1e40af';
-          saveBtn.style.borderColor = '#bfdbfe';
+      // The background answers with the saved job's badge, or null when it could not save.
+      void sendSafe<BadgeResult | null>({ type: 'wera:job-board-save', item: { key, url: draft.url, title: draft.title, company: draft.company, text: draft.description || `${draft.title} ${draft.company}` } }).then((saved) => {
+        if (saved) {
+          markSaved(saveBtn);
         } else {
           saveBtn.disabled = false;
           saveBtn.textContent = 'Save to Wera';
@@ -123,9 +138,9 @@ export function watchLinkedInCard(doc: Document): () => void {
     lastKey = key;
     renderCard(doc, anchor, draft, null);
     const query: BadgeQuery = { key, url: draft.url, title: draft.title, company: draft.company, text: `${draft.title} ${draft.company} ${draft.description}`.slice(0, 1200) };
-    void sendSafe({ type: 'wera:job-badges', items: [query] }).then((reply) => {
-      const results = (reply as { results?: BadgeResult[] } | null)?.results ?? [];
-      if (lastKey === key && anchor.isConnected) renderCard(doc, anchor, draft, results[0] ?? null);
+    // The background answers with one badge per query, in order.
+    void sendSafe<BadgeResult[] | null>({ type: 'wera:job-badges', items: [query] }).then((results) => {
+      if (lastKey === key && anchor.isConnected) renderCard(doc, anchor, draft, results?.[0] ?? null);
     });
   };
 

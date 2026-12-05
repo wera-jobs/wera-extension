@@ -5,7 +5,7 @@
 // values.ts; which choice means it, from match.ts.
 import type { FieldPurpose, FillResult } from '../shared/types';
 import { ariaChecked, type Field, isHidden, isPressed, isRichText, isWorkdayPrompt, listboxValue, type Option, promptChoice, scopeOf } from './fields';
-import { isPlaceholderOption, isProperName, matchOption, searchText } from './match';
+import { isPlaceholderOption, isProperName, matchOption, schoolFullName, searchText } from './match';
 import { norm } from './places';
 import { alternatives, choicesOf, firstChoice, formatFor } from './values';
 
@@ -291,8 +291,9 @@ const GENERIC_SCHOOL_WORDS = /^(the|of|at|in|and|for|university|college|institut
  * and stripped core words.
  */
 export function schoolSearches(name: string): string[] {
-  const full = name.trim();
-  const plain = full.replace(/^the\s+/i, '').replace(/,.*$/, '').trim();
+  const full = schoolFullName(name.trim());
+  // "University of California, Berkeley": the campus after the comma is part of the name.
+  const plain = full.replace(/^the\s+/i, '').replace(/,\s*(?=[A-Z][a-z]+(\s[A-Z][a-z]+)?$)/, ' at ').replace(/,.*$/, '').trim();
   const dash = /\s+at\s+/i.test(plain) ? plain.replace(/\s+at\s+/i, ' - ') : '';
   const comma = /\s+at\s+/i.test(plain) ? plain.replace(/\s+at\s+/i, ', ') : '';
   const prefix = /\s+(?:at|-|–)\s+/i.test(plain) ? plain.split(/\s+(?:at|-|–)\s+/i)[0]!.trim() : '';
@@ -300,7 +301,7 @@ export function schoolSearches(name: string): string[] {
   const core = plain.replace(/\b(university|college|institute|school)\s+(of|at)\s+/i, '').replace(/\s+(university|college)$/i, '').trim();
   const words = core.split(/\s+/).filter((w) => !/^(of|at|the|and|&|-|–)$/i.test(w)).slice(0, 2).join(' ');
   const distinctive = plain.split(/[\s,–-]+/).filter((w) => w.length >= 4 && !GENERIC_SCHOOL_WORDS.test(w)).slice(-1)[0] ?? '';
-  return [...new Set([full, plain, dash, comma, campus, distinctive, prefix, core, words].filter((s) => s.length >= 3))];
+  return [...new Set([dash, full, plain, comma, campus, distinctive, prefix, core, words].filter((s) => s.length >= 3))];
 }
 
 /** The text a field's own block shows, without its open list: it changes when a choice is made. */

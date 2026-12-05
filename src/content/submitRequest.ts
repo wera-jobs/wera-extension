@@ -12,7 +12,7 @@ const RULES: [string, (u: URL, body: string) => boolean][] = [
   ['Lever', (u) => /^jobs(\.eu)?\.lever\.co$/i.test(u.hostname) && /^\/[^/]+\/[0-9a-f-]{36}\/apply\/?$/i.test(u.pathname)],
   ['Ashby', (u, body) => /(^|\.)ashbyhq\.com$/i.test(u.hostname) && (/\/api\/applicationForm\.submit(\/|$)/i.test(u.pathname) || (/\/api\/non-user-graphql\/?$/i.test(u.pathname) && (u.searchParams.get('op') === 'ApiApplicationSubmit' || /"operationName"\s*:\s*"ApiApplicationSubmit"|\bapplicationFormSubmit\b/.test(body))))],
   ['iCIMS', (u) => /(^|\.)icims\.com$/i.test(u.hostname) && /\/jobs\/\d+\/[^?]*\/(candidate|apply|submit)(\/|$)/i.test(u.pathname)],
-  ['Oracle', (u) => /\/hcmRestApi\/resources\/[^/]+\/recruitingCEJobApplications(\/|$)/i.test(u.pathname) || (/\/hcmui\/candidateexperience\/.*\/applications(\/submit)?\/?$/i.test(u.pathname))],
+  ['Oracle', (u) => /(^|\.)(oraclecloud|oracle)\.com$/i.test(u.hostname) && (/\/hcmRestApi\/resources\/[^/]+\/recruitingCEJobApplications(\/|$)/i.test(u.pathname) || (/\/hcmui\/candidateexperience\/.*\/applications(\/submit)?\/?$/i.test(u.pathname)))],
   ['SuccessFactors', (u) => /(^|\.)(successfactors|sapsf)\.(com|eu)$/i.test(u.hostname) && /\/(applicationSubmit|submitApplication|career[^/]*\/submit|apply\/submit)(\/|$)/i.test(u.pathname)],
   ['BrassRing', (u) => /(^|\.)brassring\.com$/i.test(u.hostname) && /\/(SubmitApplication|SaveAndSubmit|ApplySubmit)(\/|$)/i.test(u.pathname)],
   ['SmartRecruiters', (u) => /(^|\.)smartrecruiters\.com$/i.test(u.hostname) && /\/(applications?|apply)(\/submit)?\/?$/i.test(u.pathname)],
@@ -83,9 +83,9 @@ export function bodyTextOf(body: unknown): string {
   return '';
 }
 
-function notify(doc: Document, url: string, system: string) {
+function notify(doc: Document, eventName: string, url: string, system: string) {
   try {
-    doc.dispatchEvent(new CustomEvent('wera:submit-request', { detail: { url, system } }));
+    doc.dispatchEvent(new CustomEvent(eventName, { detail: { url, system } }));
   } catch {
     // ignore
   }
@@ -93,10 +93,11 @@ function notify(doc: Document, url: string, system: string) {
 
 /**
  * Observes fetch and XMLHttpRequest in the page's main world and dispatches
- * a `wera:submit-request` event on `document` when a known ATS submit
- * endpoint succeeds with a 2xx response. Safe to call more than once.
+ * `eventName` (the tab's own, see background/submitName.ts) on `document`
+ * when a known ATS submit endpoint succeeds with a 2xx response. Safe to
+ * call more than once.
  */
-export function installSubmitWatcher(win: Window): void {
+export function installSubmitWatcher(win: Window, eventName: string): void {
   const marked = win as Window & { __weraSubmitWatch?: boolean };
   if (marked.__weraSubmitWatch) return;
   marked.__weraSubmitWatch = true;
@@ -114,7 +115,7 @@ export function installSubmitWatcher(win: Window): void {
           if (!res.ok) return;
           // A 200 that says it refused (GraphQL errors) is no submit.
           const text = /json/i.test(res.headers?.get?.('content-type') ?? '') ? await res.clone().text().catch(() => '') : '';
-          if (!replyRefuses(text)) notify(win.document, reqUrl, system);
+          if (!replyRefuses(text)) notify(win.document, eventName, reqUrl, system);
         }, () => {});
       }
       return pending;
@@ -144,7 +145,7 @@ export function installSubmitWatcher(win: Window): void {
           } catch {
             text = '';
           }
-          if (this.status >= 200 && this.status < 300 && !replyRefuses(text)) notify(win.document, info.url, system);
+          if (this.status >= 200 && this.status < 300 && !replyRefuses(text)) notify(win.document, eventName, info.url, system);
         }, { once: true });
       }
       return origSend.call(this, body);

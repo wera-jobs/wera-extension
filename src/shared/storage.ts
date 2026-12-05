@@ -1,8 +1,9 @@
+import { keyStore } from './keyStore';
 import { session } from './session';
 import type { JobDraft } from './types';
 import type { WeraUser } from './api';
 
-/** Where the extension keeps its sign-in (chrome.storage.local). */
+/** The sign-in: server and user in chrome.storage.local, the key in the key store. */
 export interface Session {
   server: string;
   token: string;
@@ -14,14 +15,47 @@ const KEY = 'wera.session';
 /** Where almost everyone's Wera is; before sign-in, the dashboard there can connect the extension. */
 export const DEFAULT_SERVER = 'https://www.wera-jobs.com';
 
+/**
+ * The sign-in, key included: for the background and the extension's pages.
+ * Content scripts read only loadServer(): the key is not where they can (#309).
+ */
 export async function loadSession(): Promise<Session | null> {
   const got = await chrome.storage.local.get(KEY);
-  return (got[KEY] as Session | undefined) ?? null;
+  const s = got[KEY] as (Omit<Session, 'token'> & { token?: string }) | undefined;
+  if (!s) return null;
+  const keys = keyStore();
+  if (!keys) return s.token ? (s as Session) : null;
+  // A sign-in from before the key store: move its key there.
+  if (s.token) {
+    await keys.set(s.token);
+    const { token, ...rest } = s;
+    await chrome.storage.local.set({ [KEY]: rest });
+    return { ...rest, token };
+  }
+  const token = await keys.get();
+  return token ? { ...s, token } : null;
+}
+
+/** The server the user is signed in to, for content scripts: no key. */
+export async function loadServer(): Promise<string | null> {
+  const got = await chrome.storage.local.get(KEY);
+  return (got[KEY] as { server?: string } | undefined)?.server ?? null;
 }
 
 export async function saveSession(s: Session | null): Promise<void> {
-  if (s) await chrome.storage.local.set({ [KEY]: s });
-  else await chrome.storage.local.remove(KEY);
+  const keys = keyStore();
+  if (!s) {
+    await chrome.storage.local.remove(KEY);
+    await keys?.set(null);
+    return;
+  }
+  if (!keys) {
+    await chrome.storage.local.set({ [KEY]: s });
+    return;
+  }
+  const { token, ...rest } = s;
+  await keys.set(token);
+  await chrome.storage.local.set({ [KEY]: rest });
 }
 
 const TAB_JOBS = 'wera.tabJobs';

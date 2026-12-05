@@ -3,6 +3,7 @@
 // reaches the page's other frames. The toolbar icon and Alt+Shift+W show
 // or hide the panel; Alt+Shift+F (or the right-click menu) fills the form.
 // It also keeps the dashboard bridge: which job the dashboard opened in a tab.
+import { forgetSubmitName } from './submitName';
 import { expectHandoff, syncBridge, takeHandoff } from '../shared/bridge';
 import { markApplying, passApplying } from '../shared/flow';
 import { isJobRequest } from '../shared/jobs';
@@ -17,7 +18,7 @@ import { clearBadgeCache, handleJobRequest } from './jobs';
 import { clearProfileCache } from '../shared/profileCache';
 import { frameField } from './frames';
 import { ensurePanel, handlePanel } from './panel';
-import { addToQueue, handleQueueOp, passQueueTab, pumpQueue, queueTabClosed, watchQueue } from './queue';
+import { addToQueue, handleQueueOp, passQueueTab, pumpQueue, queueBrowserRestarted, queueTabClosed, watchQueue } from './queue';
 import { loadQueue, type QueueOp } from '../shared/queue';
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -30,9 +31,12 @@ chrome.runtime.onInstalled.addListener(() => {
   void chrome.storage.local.remove('wera.launcherDismissed').catch(() => {});
   void syncAll();
   void refreshRules(true);
+  // An update cuts off the queued tabs' page scripts: they can no longer report (#310).
+  void queueBrowserRestarted().catch(() => {});
 });
 
 chrome.runtime.onStartup.addListener(() => {
+  void queueBrowserRestarted().catch(() => {});
   void syncAll();
   void refreshRules();
 });
@@ -57,6 +61,7 @@ async function refreshRules(force = false): Promise<void> {
 }
 chrome.tabs.onRemoved.addListener((tabId) => {
   void forgetTab(tabId).catch(() => {});
+  void forgetSubmitName(tabId);
   void queueTabClosed(tabId).catch(() => {});
 });
 watchQueue();
@@ -84,8 +89,10 @@ chrome.runtime.onMessage.addListener((msg: { type?: string; tabId?: unknown }, s
   return false;
 });
 
-// The panel (a page script) keeps where a multi-page application is in session storage.
-void chrome.storage.session.setAccessLevel?.({ accessLevel: 'TRUSTED_AND_UNTRUSTED_CONTEXTS' }).catch(() => {});
+// Session storage stays the extension's own (#309): content scripts reach
+// it through the background (shared/session.ts). Undo the wider access
+// earlier versions granted; Chrome keeps the level until it is changed.
+void chrome.storage.session.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
 
 let syncing: Promise<void> = Promise.resolve();
 

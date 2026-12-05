@@ -13,6 +13,7 @@ import { log } from '../shared/log';
 import { loadFlow, saveFlow } from '../shared/flow';
 import { clearProfileCache, loadProfileCache } from '../shared/profileCache';
 import { loadSettings } from '../shared/settings';
+import { submitEventName } from './submitName';
 import { loadSession, notePage, recentTabJob, rememberTabJob, tabJob, tabPages as pages } from '../shared/storage';
 import { hostOf, originOf, siteOf } from '../shared/url';
 import type { FieldPurpose } from '../shared/types';
@@ -109,6 +110,8 @@ export async function handleJobRequest(msg: JobRequest, tabId: number, tabUrl: s
     case 'wera:job-sending':
       await notePage(tabId, { sentAt: Date.now() });
       return true;
+    case 'wera:submit-name':
+      return submitEventName(tabId);
     case 'wera:job-continuing': {
       const host = hostOf(tabUrl);
       const flow = host ? await loadFlow(tabId, host) : null;
@@ -175,9 +178,13 @@ export async function handleJobRequest(msg: JobRequest, tabId: number, tabUrl: s
 
 /**
  * Saves the details a form had that Wera lacked, as the user entered
- * them (see shared/details.ts). Returns the keys saved.
+ * them (see shared/details.ts), when the user lets Wera remember what
+ * they type. Self-identification is never learned silently. Returns the
+ * keys saved.
  */
 export async function learnDetails(api: WeraApi, entries: { purpose: FieldPurpose; value: string }[]): Promise<string[]> {
+  // "Remember my answers" covers details too (#303).
+  if (!(await loadSettings()).learn) return [];
   const view = await api.applicant();
   const learned = learnedDetails(view.applicant, entries);
   const keys = Object.keys(learned);

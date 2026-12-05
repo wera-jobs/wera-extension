@@ -3,6 +3,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { findBoardCards, quickSkillScore, renderBadge, watchBoardBadges } from './boardBadges';
 
 describe('job-board search list fit badges (#146)', () => {
+  it("reads LinkedIn's card once, though its container sits in its list item (#312)", () => {
+    const doc = new JSDOM(`<!doctype html><ul><li data-occludable-job-id="7" class="jobs-search-results__list-item">
+      <div class="job-card-container" data-job-id="7"><a class="job-card-container__link" href="/jobs/view/7/">SRE</a>
+      <div class="artdeco-entity-lockup__subtitle">Acme</div></div></li></ul>`, { url: 'https://www.linkedin.com/jobs/search/?keywords=sre' }).window.document;
+    const cards = findBoardCards(doc);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.el.tagName).toBe('LI');
+  });
+
   it('extracts 20+ cards on LinkedIn, Indeed, and Glassdoor search lists', () => {
     const liHtml = Array.from({ length: 22 }, (_, i) =>
       `<li data-occludable-job-id="${1000 + i}"><a class="job-card-list__title" href="/jobs/view/${1000 + i}/">Engineer ${i}</a><div class="job-card-container__primary-description">Acme ${i}</div></li>`,
