@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.25.0](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.24.1...wera-extension-v0.25.0) (2026-12-05)
+
+
+### Features
+
+* **content:** read where a page's Apply button leads ([a291ee3](https://github.com/wera-jobs/wera-extension/commit/a291ee31810a6fb1e4dd2967e96926c997db6225))
+* **panel:** add any job by hand, from any page ([a378086](https://github.com/wera-jobs/wera-extension/commit/a37808672c12ef6c6d20fcf065972e56ddffe8d9))
+* **panel:** add any job by hand, from any page ([dd94f1c](https://github.com/wera-jobs/wera-extension/commit/dd94f1c9d2de0d01ca8e680011b6eceeaddccdb2))
+
 ## [0.24.1](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.24.0...wera-extension-v0.24.1) (2026-12-05)
 
 
