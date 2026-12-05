@@ -32,6 +32,12 @@ test.beforeAll(async () => {
       res.end(page.replace('<a href="apply.html">Apply</a>', `<a href="${to}"${req.url.endsWith('-tab') ? ' target="_blank"' : ''}>Apply now</a>`));
       return;
     }
+    // A page that is not a posting: a recruiter's message about a job.
+    if (req.url?.includes('/inbox')) {
+      res.end(`<!doctype html><title>Inbox</title><main><h1>Messages</h1>
+        <article><p>Hi Alex, we're hiring a Platform Engineer at Orbital Pumps to run our Kubernetes clusters and CI. Remote in the US, $150k to $180k.</p></article></main>`);
+      return;
+    }
     const file = req.url?.endsWith('/apply') ? 'apply.html' : req.url?.endsWith('/steps') ? 'steps.html' : req.url?.endsWith('/traps') ? 'traps.html' : 'job.html';
     res.end(readFileSync(join(import.meta.dirname, 'pages', file)));
   });
@@ -509,4 +515,32 @@ test('AI: draft an answer in the box, rework it, insert it', async () => {
   await expect(job.locator('#why')).not.toHaveValue('');
   expect(await job.locator('#why').inputValue()).not.toMatch(/[—–]/);
   await shot(job, 'ai-answer');
+});
+
+test('adds a job by hand from a page that is not a posting (#316)', async () => {
+  const page = await context.newPage();
+  const url = `${site}/inbox/${run}`;
+  await page.goto(url);
+  // Nothing on this page looks like a job: Wera stays away until asked.
+  await expect(panelOf(page).getByRole('dialog', { name: 'Wera' })).toHaveCount(0);
+  const worker = context.serviceWorkers()[0]!;
+  const selected = "We're hiring a Platform Engineer at Orbital Pumps to run our Kubernetes clusters and CI.";
+  // The right-click menu's "Add a job to Wera", on the selected text.
+  await worker.evaluate(async ({ url, text }) => {
+    const [tab] = await chrome.tabs.query({ url });
+    (globalThis as unknown as { weraMenu: (i: object, t: chrome.tabs.Tab) => void }).weraMenu({ menuItemId: 'wera-add', selectionText: text }, tab!);
+  }, { url, text: selected });
+  const form = panelOf(page).getByRole('form', { name: 'Add a job' });
+  await expect(form).toBeVisible({ timeout: 10_000 });
+  await expect(form.getByLabel('Description')).toHaveValue(selected);
+  await expect(form.getByLabel('Job link')).toHaveValue(url);
+  await form.getByLabel('Job title').fill('Platform Engineer');
+  await form.getByLabel('Company').fill(`Orbital Pumps ${run}`);
+  await form.getByLabel('Work mode').selectOption('remote');
+  await shot(page, 'add-by-hand');
+  await form.getByRole('button', { name: /Save to Wera/ }).click();
+  // Saved: the panel shows the job as Wera has it, in the tracker.
+  await expect(panelOf(page).getByLabel('Tracker status')).toHaveValue('saved', { timeout: 10_000 });
+  await expect(form).toHaveCount(0);
+  await page.close();
 });

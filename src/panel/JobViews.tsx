@@ -242,13 +242,21 @@ function useApplyStuck(tabId: number | null, pressed: number): boolean {
 }
 
 /** A posting: apply from here, save it (with its fit), or say how to apply. */
-export function Posting({ api, page, tabId, onUseForm }: { api: WeraApi; page: PanelPageState; tabId: number | null; onUseForm?: () => void }) {
+export function Posting({ api, page, tabId, onUseForm, addRequest, onAddDone }: {
+  api: WeraApi; page: PanelPageState; tabId: number | null; onUseForm?: () => void; addRequest?: AddRequest; onAddDone?: () => void;
+}) {
   const [busy, setBusy] = useState<'' | 'save' | 'apply'>('');
   const [going, setGoing] = useState(false);
   const [pressed, setPressed] = useState(0);
   const stuck = useApplyStuck(tabId, pressed);
   const [error, setError] = useState('');
-  const [review, setReview] = useState<JobDraft | null>(null);
+  const [review, setReview] = useState<{ draft: JobDraft; read: boolean } | null>(null);
+  // The right-click menu's "Add a job to Wera": the form, at once.
+  const [addSeen, setAddSeen] = useState(0);
+  if (addRequest && addRequest.n > addSeen) {
+    setAddSeen(addRequest.n);
+    setReview({ draft: handDraft(page, addRequest), read: false });
+  }
   // A posting the application queue opened: press Apply, and the application fills itself.
   const applyNow = useRef<(() => Promise<void>) | null>(null);
   const queuedApply = useRef(false);
@@ -266,22 +274,29 @@ export function Posting({ api, page, tabId, onUseForm }: { api: WeraApi; page: P
     if (!draft) throw new Error("Wera doesn't see a job posting on this page");
     return draft;
   };
-  const save = async () => page.setJob(await api.addJob(await readDraft()));
+  const applyUrl = page.info?.applyUrl;
+  const save = async () => page.setJob(await api.addJob({ ...(await readDraft()), apply_url: applyUrl }));
+  // Not a posting as far as Wera can tell: the job is typed in by hand.
+  const jobLike = !!page.handle.kind || !!page.info?.jobLike || !!page.info?.draft;
   const onSave = async () => {
+    if (!jobLike) {
+      setReview({ draft: handDraft(page), read: false });
+      return;
+    }
     setBusy('save');
     setError('');
     try {
       const draft = await readPageDraft(api, page);
       // Structured page data (JSON-LD or LinkedIn detail pane) with title+company saves in 1 click;
-      // otherwise open the editable ReviewJob form pre-filled from AI or scraped page metadata (#295).
+      // otherwise the form, filled from what the AI read, or for the person to fill (#295, #316).
       if (draft && draft.source === 'page-data' && draft.title.trim() && draft.company.trim()) {
-        page.setJob(await api.addJob(draft));
+        page.setJob(await api.addJob({ ...draft, apply_url: applyUrl }));
       } else {
-        setReview(draft ?? localDraftOfPage(page));
+        setReview(draft ? { draft: { ...draft, apply_url: applyUrl }, read: true } : { draft: handDraft(page), read: false });
       }
     } catch (e) {
       log.warn('posting', 'saving the job failed', e);
-      setReview(localDraftOfPage(page));
+      setReview({ draft: handDraft(page), read: false });
     } finally {
       setBusy('');
     }
@@ -307,9 +322,13 @@ export function Posting({ api, page, tabId, onUseForm }: { api: WeraApi; page: P
   // eslint-disable-next-line react-hooks/refs -- the latest Apply, for the queue's effect above
   applyNow.current = onApply;
   if (review) {
-    return <ReviewJob draft={review} onCancel={() => setReview(null)} onSave={async (d) => {
-      page.setJob(await api.addJob({ ...d, source: 'manual' }));
+    const close = () => {
       setReview(null);
+      onAddDone?.();
+    };
+    return <JobForm draft={review.draft} read={review.read} onCancel={close} onSave={async (d) => {
+      page.setJob(await api.addJob({ ...d, source: 'manual' }));
+      close();
     }} />;
   }
   return (
@@ -327,7 +346,7 @@ export function Posting({ api, page, tabId, onUseForm }: { api: WeraApi; page: P
         <Button className="w-full py-2" onClick={() => void onSave()} busy={busy === 'save'}>{busy !== 'save' && <Bookmark className="size-3.5" />} Save to Wera</Button>
       ) : (
         <BigButton className="w-full" onClick={() => void onSave()} busy={busy === 'save'}>
-          {busy !== 'save' && <Bookmark className="size-4" />} Save to Wera
+          {busy !== 'save' && <Bookmark className="size-4" />} {jobLike ? 'Save to Wera' : 'Add a job by hand'}
         </BigButton>
       ))}
       {onUseForm && (!apply ? (
@@ -341,7 +360,8 @@ export function Posting({ api, page, tabId, onUseForm }: { api: WeraApi; page: P
       ))}
       <p className="text-[11px] text-faint">
         {page.job ? (apply ? 'Presses the Apply button, then fills the application.' : <>Press the site's <b className="text-text">Apply</b> button: Wera autofills the application there.</>)
-          : 'Saves it to your Jobs and Tracker with a fit score.'}
+          : jobLike ? 'Saves it to your Jobs and Tracker with a fit score.'
+          : "Wera doesn't see a job posting here. Add one by hand: its details, its link and the description."}
       </p>
       {error && <Notice tone="bad">{error}</Notice>}
       {page.job && <TailorResume api={api} jobId={page.job.id} />}
@@ -350,18 +370,31 @@ export function Posting({ api, page, tabId, onUseForm }: { api: WeraApi; page: P
   );
 }
 
-/** A job Wera hasn't seen, read by the AI: the user checks what names it before it is saved. */
-function ReviewJob({ draft, onSave, onCancel }: { draft: JobDraft; onSave: (d: JobDraft) => Promise<void>; onCancel: () => void }) {
+const WORK_MODES: [JobDraft['work_mode'], string][] = [['', 'Not stated'], ['remote', 'Remote'], ['hybrid', 'Hybrid'], ['onsite', 'On site']];
+const EMPLOYMENT = ['', 'Full-time', 'Part-time', 'Contract', 'Internship', 'Temporary'];
+
+/**
+ * A job to save by hand, like Jobright's "Add job": the fields Wera read off the page to check,
+ * or, when it read nothing, empty for the person to fill (#316). The description is what the fit
+ * score reads, so the form says when it is missing.
+ */
+export function JobForm({ draft, read, onSave, onCancel }: { draft: JobDraft; read: boolean; onSave: (d: JobDraft) => Promise<void>; onCancel: () => void }) {
   const [d, setD] = useState(draft);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const set = (k: 'title' | 'company' | 'location' | 'salary') => (e: ChangeEvent<HTMLInputElement>) => setD((x) => ({ ...x, [k]: e.target.value }));
+  type Text = 'title' | 'company' | 'location' | 'salary' | 'url' | 'description' | 'employment_type';
+  const set = (k: Text) => (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setD((x) => ({ ...x, [k]: e.target.value }));
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    const url = d.url.trim();
+    if (!/^https?:\/\/\S+$/i.test(url)) {
+      setError("Add the job's web address (starting with https://), so Wera can open it again.");
+      return;
+    }
     setBusy(true);
     setError('');
     try {
-      await onSave(d);
+      await onSave({ ...d, url, title: d.title.trim(), company: d.company.trim(), description: d.description.trim() });
     } catch (err) {
       setError(describeError(err, "Couldn't save this job"));
     } finally {
@@ -369,16 +402,36 @@ function ReviewJob({ draft, onSave, onCancel }: { draft: JobDraft; onSave: (d: J
     }
   };
   return (
-    <form onSubmit={(e) => void submit(e)} className="anim-rise space-y-2.5 rounded-card border border-border bg-surface p-3" aria-label="Check the job before saving">
+    <form onSubmit={(e) => void submit(e)} className="anim-rise space-y-2.5 rounded-card border border-border bg-surface p-3" aria-label={read ? 'Check the job before saving' : 'Add a job'}>
       <div>
-        <p className="text-xs font-semibold">Check the job before saving</p>
-        <p className="text-[11px] text-muted">Wera read this from the page. Fix anything it got wrong.</p>
+        <p className="text-xs font-semibold">{read ? 'Check the job before saving' : 'Add a job'}</p>
+        <p className="text-[11px] text-muted">{read ? 'Wera read this from the page. Fix anything it got wrong.'
+          : "Wera couldn't read a job on this page. Fill in what you know: it joins your Jobs and Tracker, and Wera starts watching the company for more roles."}</p>
       </div>
-      <Field label="Job title"><input className={INPUT} value={d.title} onChange={set('title')} required /></Field>
-      <Field label="Company"><input className={INPUT} value={d.company} onChange={set('company')} required /></Field>
+      <Field label="Job title"><input className={INPUT} value={d.title} onChange={set('title')} required maxLength={200} /></Field>
+      <Field label="Company"><input className={INPUT} value={d.company} onChange={set('company')} required maxLength={140} /></Field>
       <div className="grid grid-cols-2 gap-2">
-        <Field label="Location"><input className={INPUT} value={d.location} onChange={set('location')} /></Field>
-        <Field label="Pay"><input className={INPUT} value={d.salary} onChange={set('salary')} placeholder="optional" /></Field>
+        <Field label="Location"><input className={INPUT} value={d.location} onChange={set('location')} maxLength={200} placeholder="City, or Remote" /></Field>
+        <Field label="Pay"><input className={INPUT} value={d.salary} onChange={set('salary')} maxLength={120} placeholder="optional" /></Field>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Work mode">
+          <select className={INPUT} value={d.work_mode} onChange={(e) => setD((x) => ({ ...x, work_mode: e.target.value as JobDraft['work_mode'] }))}>
+            {WORK_MODES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+          </select>
+        </Field>
+        <Field label="Type">
+          <select className={INPUT} value={EMPLOYMENT.includes(d.employment_type) ? d.employment_type : ''} onChange={set('employment_type')}>
+            {EMPLOYMENT.map((v) => <option key={v} value={v}>{v || 'Not stated'}</option>)}
+          </select>
+        </Field>
+      </div>
+      <Field label="Job link"><input className={INPUT} inputMode="url" value={d.url} onChange={set('url')} required maxLength={2000} /></Field>
+      <div>
+        <Field label="Description">
+          <textarea className={clsx(INPUT, 'min-h-28 resize-y')} value={d.description} onChange={set('description')} maxLength={60000} placeholder="Paste the job description" />
+        </Field>
+        {!d.description.trim() && <p className="mt-0.5 text-[11px] text-faint">Paste the job description: Wera can't score your fit without it.</p>}
       </div>
       {error && <Notice tone="bad">{error}</Notice>}
       <div className="flex gap-2">
@@ -387,6 +440,28 @@ function ReviewJob({ draft, onSave, onCancel }: { draft: JobDraft; onSave: (d: J
       </div>
     </form>
   );
+}
+
+/** What the page gave, for a job typed in by hand: its address, and the text the person selected or the page's own. */
+export function handDraft(page: PanelPageState, add?: AddRequest): JobDraft {
+  const local = localDraftOfPage(page);
+  const jobLike = !!page.handle.kind || !!page.info?.jobLike;
+  return {
+    ...local,
+    url: add?.url || local.url,
+    // A page that is not a posting has no job title of its own: its tab title would only be in the way.
+    title: jobLike ? local.title : '',
+    description: add?.text?.trim() || (jobLike ? local.description : ''),
+    apply_url: page.info?.applyUrl,
+    source: 'manual',
+  };
+}
+
+/** The right-click menu asked to add a job: the selected text and link, when there were any. */
+export interface AddRequest {
+  n: number;
+  text?: string;
+  url?: string;
 }
 
 /** Tailor the resume to a saved job before applying, and see what it does to the fit. */

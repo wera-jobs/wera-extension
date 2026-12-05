@@ -48,6 +48,7 @@ function readPage(): PageInfo {
     frameOrigins: formFrameOrigins(document),
     jobLike: !!liDraft || pageKind(document) !== null,
     apply: findApply(shown)?.textContent?.trim().slice(0, 40) || undefined,
+    applyUrl: applyLink(findApply(shown)),
     docId: window.__weraDocId,
     site: site?.name,
     step: site?.step?.(document) ?? undefined,
@@ -154,4 +155,16 @@ export function listen() {
         return false;
     }
   });
+}
+
+/** Where an Apply button leads, when it is a link to another web address (often the company's own job board). */
+export function applyLink(el: HTMLElement | null): string | undefined {
+  const a = el?.closest('a');
+  if (!a?.href || !/^https?:/i.test(a.href)) return undefined;
+  try {
+    const u = new URL(a.href);
+    return u.href === location.href || u.href.length > 2000 ? undefined : u.href;
+  } catch {
+    return undefined;
+  }
 }

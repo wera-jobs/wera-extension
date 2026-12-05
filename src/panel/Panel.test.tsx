@@ -116,7 +116,7 @@ function fakeBackground(opts: { signedIn?: boolean; job?: WeraJob | null; info?:
 }
 
 const handle = (kind: 'form' | 'posting' | null): PageHandle => ({ kind, title: 'SRE', company: 'Acme', draft, submitted: null, canApply: false, subscribe: () => () => {} });
-const show = (over: Partial<Show> = {}): Show => ({ tabId: 5, initial: true, collapsedHere: false, opens: 0, toggles: 0, fills: 0, formFrames: 0, ...over });
+const show = (over: Partial<Show> = {}): Show => ({ tabId: 5, initial: true, collapsedHere: false, opens: 0, toggles: 0, fills: 0, adds: 0, formFrames: 0, ...over });
 
 afterEach(() => {
   cleanup(); // before the fake chrome goes: unmounting unhooks its listeners
@@ -1181,5 +1181,56 @@ describe('AI answers that cannot be right', () => {
     expect(fitsPurpose('email', 'ada at example')).toBe(false);
     expect(fitsPurpose('phone', '555')).toBe(false);
     expect(fitsPurpose('question', 'anything')).toBe(true);
+  });
+});
+
+describe('adding a job by hand (#316)', () => {
+  const notAJob = (): PageHandle => ({ kind: null, title: '', company: '', draft: null, submitted: null, canApply: false, subscribe: () => () => {} });
+
+  it('offers the form on a page that is not a posting, without asking the AI', async () => {
+    const { calls } = fakeBackground({ info: { hasForm: false, draft: null, jobLike: false, text: 'Inbox. A recruiter wrote to you.' } });
+    render(<App handle={notAJob()} show={show({ opens: 1 })} />);
+    await userEvent.click(await screen.findByRole('button', { name: /Add a job by hand/ }));
+    const form = await screen.findByRole('form', { name: 'Add a job' });
+    expect(form).toHaveTextContent("Wera couldn't read a job on this page");
+    expect(within(form).getByLabelText('Job title')).toHaveValue('');
+    expect(within(form).getByLabelText('Description')).toHaveValue('');
+    expect(form).toHaveTextContent("Wera can't score your fit without it");
+    await userEvent.type(within(form).getByLabelText('Job title'), 'Charge Nurse');
+    await userEvent.type(within(form).getByLabelText('Company'), 'Mercy Health');
+    await userEvent.selectOptions(within(form).getByLabelText('Work mode'), 'onsite');
+    await userEvent.selectOptions(within(form).getByLabelText('Type'), 'Part-time');
+    await userEvent.type(within(form).getByLabelText('Description'), 'Night shifts on the cardiac floor.');
+    await userEvent.click(within(form).getByRole('button', { name: /Save to Wera/ }));
+    await waitFor(() => expect(calls.find((c) => c.name === 'addJob')?.args[0]).toMatchObject({
+      title: 'Charge Nurse', company: 'Mercy Health', work_mode: 'onsite', employment_type: 'Part-time',
+      description: 'Night shifts on the cardiac floor.', url: location.href, source: 'manual',
+    }));
+    expect(calls.some((c) => c.name === 'extract')).toBe(false);
+  });
+
+  it('opens from the right-click menu with the selected text and link', async () => {
+    const { calls } = fakeBackground({ info: { hasForm: false, draft: null, jobLike: false, text: '' } });
+    render(<App handle={notAJob()} show={show({ adds: 1, addText: 'We need a Data Engineer to build pipelines.', addUrl: 'https://careers.example.com/jobs/7' })} />);
+    const form = await screen.findByRole('form', { name: 'Add a job' });
+    expect(within(form).getByLabelText('Description')).toHaveValue('We need a Data Engineer to build pipelines.');
+    expect(within(form).getByLabelText('Job link')).toHaveValue('https://careers.example.com/jobs/7');
+    // A link that is not a web address is refused before anything is sent.
+    await userEvent.clear(within(form).getByLabelText('Job link'));
+    await userEvent.type(within(form).getByLabelText('Job link'), 'careers page');
+    await userEvent.type(within(form).getByLabelText('Job title'), 'Data Engineer');
+    await userEvent.type(within(form).getByLabelText('Company'), 'Orbital');
+    await userEvent.click(within(form).getByRole('button', { name: /Save to Wera/ }));
+    expect(await within(form).findByText(/Add the job's web address/)).toBeInTheDocument();
+    expect(calls.some((c) => c.name === 'addJob')).toBe(false);
+    await userEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form', { name: 'Add a job' })).toBeNull();
+  });
+
+  it("sends where the page's Apply button leads, to find the company's job board", async () => {
+    const { calls } = fakeBackground({ info: { hasForm: false, draft, applyUrl: 'https://job-boards.greenhouse.io/acme/jobs/1' } });
+    render(<App handle={handle('posting')} show={show()} />);
+    await userEvent.click(await screen.findByRole('button', { name: /Save to Wera/ }));
+    await waitFor(() => expect(calls.find((c) => c.name === 'addJob')?.args[0]).toMatchObject({ company: 'Acme', apply_url: 'https://job-boards.greenhouse.io/acme/jobs/1' }));
   });
 });

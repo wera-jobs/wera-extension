@@ -13,7 +13,7 @@ import { isJobSiteHost } from '../shared/jobSites';
 import { submitEventName } from './submitName';
 
 /** Puts the panel on the tab's page (once) and tells it to show: open, and fill, when asked; formFrame: a frame holds the form. */
-export async function ensurePanel(tabId: number, opts: { open?: boolean; fill?: boolean; formFrame?: boolean } = {}): Promise<boolean> {
+export async function ensurePanel(tabId: number, opts: { open?: boolean; fill?: boolean; formFrame?: boolean; add?: { text?: string; url?: string } } = {}): Promise<boolean> {
   // Ensure page.js is present in frame 0 so clicking the toolbar icon on any arbitrary job URL opens the panel (#295).
   await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ['page.js'] }).catch(() => {});
   const ok = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ['panel.js'] }).then(() => true, () => false);
