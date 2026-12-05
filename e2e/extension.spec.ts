@@ -406,6 +406,92 @@ test('the dashboard tells the extension which job a tab is for', async () => {
   await shot(tab, 'from-dashboard');
 });
 
+test("keeps the sign-in key where web pages can't read it (#309)", async () => {
+  const worker = context.serviceWorkers()[0]!;
+  const local = await worker.evaluate(() => chrome.storage.local.get('wera.session'));
+  const signIn = local['wera.session'] as { server?: string; token?: string } | undefined;
+  expect(signIn?.server).toBe(API);
+  expect(signIn && 'token' in signIn).toBe(false);
+});
+
+test('badges a LinkedIn search list, shows the job card, and lines a job up (#312)', async () => {
+  const fixture = readFileSync(join(import.meta.dirname, 'pages', 'linkedin.html'), 'utf8');
+  // LinkedIn's own address, served from the fixture: the board's host rules apply as on the real site.
+  await context.route('https://www.linkedin.com/**', (route) => route.fulfill({ contentType: 'text/html', body: fixture }));
+  try {
+    const board = await context.newPage();
+    await board.goto('https://www.linkedin.com/jobs/search/?keywords=sre&currentJobId=4100000001');
+    // Each card gets its pill (a quick skill match: Wera has not scored these jobs) and its actions.
+    const first = board.locator('li[data-occludable-job-id="4100000001"]');
+    await expect(first.getByText(/^Wera ~?\d+%/)).toHaveCount(1, { timeout: 15_000 });
+    await expect(board.locator('li[data-occludable-job-id="4100000002"]').getByText(/^Wera ~?\d+%/)).toBeVisible();
+    // The selected job's details carry Wera's card.
+    await expect(board.locator('[data-wera-li-card]')).toContainText(/Wera/, { timeout: 15_000 });
+    await shot(board, 'linkedin-badges');
+
+    // Queue: the job is lined up for Wera to fill.
+    await first.getByRole('button', { name: 'Queue' }).click();
+    await expect(first.getByRole('button', { name: /Queued/ })).toBeVisible({ timeout: 10_000 });
+    const worker = context.serviceWorkers()[0]!;
+    const queue = await worker.evaluate(async () => (await chrome.storage.local.get('wera.queue'))['wera.queue'] as { url: string; status: string }[]);
+    expect(queue.some((i) => i.url.includes('4100000001'))).toBe(true);
+    // Leave no queue behind for the tests after: stop what it opened, then empty it.
+    await worker.evaluate(() => chrome.storage.local.set({ 'wera.queue': [] }));
+    for (const p of context.pages()) if (p !== board && p.url().includes('linkedin.com/jobs/view/')) await p.close();
+    await board.close();
+  } finally {
+    await context.unroute('https://www.linkedin.com/**');
+  }
+});
+
+test("makes a job site's password, fills its account form, and forgets it (#312)", async () => {
+  const fixture = readFileSync(join(import.meta.dirname, 'pages', 'workday-account.html'), 'utf8');
+  const host = 'acme.wd5.myworkdayjobs.com';
+  await context.route(`https://${host}/**`, (route) => route.fulfill({ contentType: 'text/html', body: fixture }));
+  try {
+    const page = await context.newPage();
+    await page.goto(`https://${host}/en-US/External/job/Austin/SRE_R1/apply/applyManually`);
+    await open(page);
+    const panel = panelOf(page);
+    await panel.getByRole('button', { name: `Make a strong password for ${host}` }).click();
+    await panel.getByRole('button', { name: 'Fill my email and password' }).click();
+    await expect(page.locator('#password')).not.toHaveValue('', { timeout: 10_000 });
+    const made = await page.locator('#password').inputValue();
+    expect(made.length).toBeGreaterThanOrEqual(16);
+    await expect(page.locator('#verify')).toHaveValue(made);
+    await expect(page.locator('#email')).toHaveValue(/@/);
+    // Never ticks the terms or presses Create Account.
+    await expect(page.locator('[data-automation-id="createAccountCheckbox"]')).not.toBeChecked();
+    // Kept in this browser alone, encrypted: shared storage holds no password.
+    const worker = context.serviceWorkers()[0]!;
+    expect(JSON.stringify(await worker.evaluate(() => chrome.storage.local.get(null)))).not.toContain(made);
+    // Settings lists the site, and forgets it.
+    await panel.getByRole('button', { name: 'Settings' }).click();
+    await expect(panel.getByRole('button', { name: `Delete the password for ${host}` })).toBeVisible();
+    await panel.getByRole('button', { name: `Delete the password for ${host}` }).click();
+    await expect(panel.getByRole('button', { name: `Delete the password for ${host}` })).toHaveCount(0);
+    await page.close();
+  } finally {
+    await context.unroute(`https://${host}/**`);
+  }
+});
+
+test('finds people at the company who could refer you (#312)', async () => {
+  const job = await context.newPage();
+  await job.goto(`${site}/jobs/${run}/sre`); // the posting saved above
+  await open(job);
+  const panel = panelOf(job);
+  await panel.getByRole('button', { name: 'Find someone to refer you' }).click();
+  // Searches on LinkedIn's people search, for the company and what the person shares with it.
+  const links = panel.getByRole('link', { name: /at Fixture/ });
+  await expect(links.first()).toBeVisible();
+  const hrefs = await links.evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
+  expect(hrefs.length).toBeGreaterThanOrEqual(1);
+  for (const h of hrefs) expect(h).toMatch(/^https:\/\/www\.linkedin\.com\/search\/results\/people\/\?keywords=Fixture/);
+  await expect(panel.getByRole('link', { name: /Recruiters at Fixture/ })).toBeVisible();
+  await job.close();
+});
+
 // Uses the live AI (a fraction of a cent): run with WERA_E2E_AI=1.
 test('AI: draft an answer in the box, rework it, insert it', async () => {
   test.skip(!process.env.WERA_E2E_AI, 'set WERA_E2E_AI=1 to call the AI');

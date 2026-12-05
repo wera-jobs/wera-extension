@@ -16,8 +16,10 @@ const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 const manifest = JSON.parse(readFileSync('manifest.json', 'utf8'));
 manifest.version = pkg.version;
 // End-to-end tests cannot click permission prompts: their build has the
-// local test servers granted up front. Never set this for a release.
-if (process.env.WERA_E2E) manifest.host_permissions = ['http://127.0.0.1/*', 'http://localhost/*'];
+// local test servers granted up front, and the job boards their fixture
+// pages stand in for (served by Playwright, never fetched). Never set this
+// for a release.
+if (process.env.WERA_E2E) manifest.host_permissions = ['http://127.0.0.1/*', 'http://localhost/*', 'https://www.linkedin.com/*', 'https://acme.wd5.myworkdayjobs.com/*'];
 writeFileSync('dist/manifest.json', JSON.stringify(manifest, null, 2));
 cpSync('public', 'dist', { recursive: true });
 // Geist for what Wera draws on job pages (the panel and the answer button).
