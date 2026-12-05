@@ -648,7 +648,18 @@ export class WeraApi {
       throw isTimeout(err) ? this.timedOut(ms) : this.unreachable();
     }
     if (res.status === 404) return null;
-    if (!res.ok) throw new ApiError(res.status, res.status === 401 ? 'unauthorized' : `${res.status} ${res.statusText}`);
+    if (!res.ok) {
+      // The server's own reason ("cover letters are not configured on this server"), like call() (#305).
+      let msg = res.status === 401 ? 'unauthorized' : `${res.status} ${res.statusText}`;
+      if (res.status !== 401) {
+        try {
+          msg = ((await res.json()) as { error?: string }).error || msg;
+        } catch {
+          // not JSON
+        }
+      }
+      throw new ApiError(res.status, msg);
+    }
     const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallback;
     const buf = new Uint8Array(await res.arrayBuffer());
     let bin = '';

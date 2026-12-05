@@ -46,6 +46,13 @@ describe('WeraApi', () => {
     }
   });
 
+  it("keeps the server's reason when a PDF cannot be made (#305)", async () => {
+    const api = new WeraApi('https://w', 't', vi.fn().mockResolvedValue(json(503, { error: 'cover letters are not configured on this server' })));
+    await expect(api.coverLetterPdf(9)).rejects.toMatchObject({ status: 503, message: 'cover letters are not configured on this server' });
+    const html = new WeraApi('https://w', 't', vi.fn().mockResolvedValue(new Response('<html>bad gateway</html>', { status: 502, statusText: 'Bad Gateway' })));
+    await expect(html.coverLetterPdf(9)).rejects.toMatchObject({ status: 502, message: '502 Bad Gateway' });
+  });
+
   it('gives AI work and PDFs longer than reads', () => {
     expect(timeoutFor('/api/auth/me')).toBe(QUICK_MS);
     expect(timeoutFor('/api/ext/jobs/lookup?url=x')).toBe(QUICK_MS);

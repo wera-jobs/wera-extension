@@ -27,10 +27,14 @@ function apiMessage(e: ApiError): string {
       return 'That is too large for Wera to take.';
     case e.status === 429:
       return 'Wera has had too many requests from you just now. Wait a minute, then try again.';
+    // Only a gateway saying the server is away means it is not answering;
+    // a 503 is the server itself saying it cannot do this now (#305).
+    case e.status >= 500 && !own && (e.status === 502 || e.status === 504 || e.status >= 520):
+      return `Your Wera server isn't answering (error ${e.status}). It may be restarting, or its tunnel may be down. Try again in a minute.`;
+    case e.status === 503 && !own:
+      return `Your Wera server can't do this right now (error 503). Try again in a minute; if it keeps happening, check the server's log.`;
     case e.status >= 500 && !own:
-      return e.status >= 502
-        ? `Your Wera server isn't answering (error ${e.status}). It may be restarting, or its tunnel may be down. Try again in a minute.`
-        : `Your Wera server hit a problem (error ${e.status}). Try again; if it keeps happening, check the server's log.`;
+      return `Your Wera server hit a problem (error ${e.status}). Try again; if it keeps happening, check the server's log.`;
     default:
       return sentence(own || `Wera answered with error ${e.status}`);
   }

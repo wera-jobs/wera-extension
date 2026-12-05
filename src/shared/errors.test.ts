@@ -11,6 +11,13 @@ describe('describeError', () => {
     expect(describeError(new ApiError(429, 'slow down'))).toMatch(/Wait a minute/);
   });
 
+  it('says a 503 is the server unable to do it now, not unreachable (#305)', () => {
+    expect(describeError(new ApiError(503, '503 Service Unavailable'))).toMatch(/can't do this right now \(error 503\)/);
+    expect(describeError(new ApiError(503, 'cover letters are not configured on this server'), "Couldn't make the cover letter PDF"))
+      .toBe("Couldn't make the cover letter PDF. Cover letters are not configured on this server.");
+    expect(describeError(new ApiError(504, '504 Gateway Timeout'))).toMatch(/isn't answering/);
+  });
+
   it('keeps the server\'s own words, as a sentence', () => {
     expect(describeError(new ApiError(400, 'finish your profile first'))).toBe('Finish your profile first.');
     expect(describeError(new ApiError(502, 'the AI service did not answer; try again'))).toBe('The AI service did not answer; try again.');
