@@ -329,6 +329,20 @@ describe('on a page', () => {
     expect(seen).toHaveBeenCalled();
   });
 
+  it('leaves LinkedIn job browsing to the inline card, and still brings the panel to a form (#301)', async () => {
+    const sent = fakeChrome();
+    const li = new JSDOM(readFileSync(join(import.meta.dirname, '..', '..', 'e2e', 'pages', 'linkedin.html'), 'utf8'), { url: 'https://www.linkedin.com/jobs/view/4100000001/', pretendToBeVisual: true });
+    run(li.window.document, 5);
+    await vi.waitFor(() => expect(sent.some((m) => m.type === 'wera:job-seen')).toBe(true));
+    await new Promise((r) => setTimeout(r, 40));
+    expect(sent.some((m) => m.type === 'wera:panel-ensure')).toBe(false);
+
+    // The same posting anywhere else brings the panel.
+    const other = new JSDOM(`<!doctype html><body>${posting}</body>`, { url: 'https://jobs.example.com/jobs/4242', pretendToBeVisual: true });
+    run(other.window.document, 5);
+    await vi.waitFor(() => expect(sent.some((m) => m.type === 'wera:panel-ensure')).toBe(true));
+  });
+
   it('stays away on a site the user turned Wera off on', async () => {
     const sent = fakeChrome({ state: 'off' }, { 'wera.hiddenSites': { [location.hostname]: 1 } });
     document.body.innerHTML = posting;

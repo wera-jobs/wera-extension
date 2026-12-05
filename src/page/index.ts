@@ -5,7 +5,7 @@
 // marks the job applied. Nothing leaves the page unless Wera is on it.
 import { findApply, isNotJobSite, jobSummary, pageDocument, pageKind, type PageKind } from '../content/detect';
 import { watchBoardBadges } from '../content/boardBadges';
-import { watchLinkedInCard } from '../content/linkedinCard';
+import { linkedInBrowsing, watchLinkedInCard } from '../content/linkedinCard';
 import { isJobSearchUrl } from '../content/urls';
 import { readJobPosting } from '../content/jsonld';
 import { ENTRY_PURPOSES } from '../content/entries';
@@ -186,7 +186,9 @@ export function watchForJobs(doc: Document, delay = 1200): () => void {
     if (kind && askedFor !== seenKey && (await allowed(doc))) {
       askedFor = seenKey;
       void ask({ type: 'wera:job-seen', kind, draft: handle.draft });
-      void sendSafe({ type: 'wera:panel-ensure' });
+      // Browsing LinkedIn's jobs, the inline card stands in for the panel (#301); its Easy
+      // Apply form, or the toolbar button, still brings the panel.
+      if (!(kind === 'posting' && linkedInBrowsing(doc.location.href))) void sendSafe({ type: 'wera:panel-ensure' });
     }
   };
   const schedule = () => {

@@ -432,8 +432,11 @@ test('badges a LinkedIn search list, shows the job card, and lines a job up (#31
     await expect(first.locator('[data-wera-badge]')).toHaveCount(1, { timeout: 15_000 });
     await expect(first.getByRole('button', { name: 'Queue' })).toHaveCount(1);
     await expect(board.locator('li[data-occludable-job-id="4100000002"]').locator('[data-wera-badge]')).toHaveCount(1);
-    // The selected job's details carry Wera's card.
-    await expect(board.locator('[data-wera-li-card]')).toContainText(/Wera/, { timeout: 15_000 });
+    // The selected job's details carry Wera's card (in its shadow root), and it stands in for the panel (#301).
+    await expect(board.locator('[data-wera-li-card] [data-wera-li-score]')).toContainText(/Wera/, { timeout: 15_000 });
+    await board.locator('[data-wera-li-card]').getByRole('button', { name: /Skills/ }).click();
+    await expect(board.locator('[data-wera-li-card] .skills')).toBeVisible();
+    await expect(panelOf(board)).toHaveCount(0);
     await shot(board, 'linkedin-badges');
 
     // Queue: the job is lined up for Wera to fill.
