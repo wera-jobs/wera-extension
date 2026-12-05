@@ -18,7 +18,7 @@ import { clearBadgeCache, handleJobRequest } from './jobs';
 import { clearProfileCache } from '../shared/profileCache';
 import { frameField } from './frames';
 import { ensurePanel, handlePanel } from './panel';
-import { addToQueue, handleQueueOp, passQueueTab, pumpQueue, queueTabClosed, watchQueue } from './queue';
+import { addToQueue, handleQueueOp, passQueueTab, pumpQueue, queueBrowserRestarted, queueTabClosed, watchQueue } from './queue';
 import { loadQueue, type QueueOp } from '../shared/queue';
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -31,9 +31,12 @@ chrome.runtime.onInstalled.addListener(() => {
   void chrome.storage.local.remove('wera.launcherDismissed').catch(() => {});
   void syncAll();
   void refreshRules(true);
+  // An update cuts off the queued tabs' page scripts: they can no longer report (#310).
+  void queueBrowserRestarted().catch(() => {});
 });
 
 chrome.runtime.onStartup.addListener(() => {
+  void queueBrowserRestarted().catch(() => {});
   void syncAll();
   void refreshRules();
 });
