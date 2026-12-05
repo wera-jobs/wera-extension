@@ -112,6 +112,11 @@ function parseNums(text: string): number[] {
 function rangeOption(options: Option[], value: string): Option | null {
   const n = parseNums(value)[0] ?? NaN;
   if (!Number.isFinite(n)) return null;
+  // No years: the option that says so ("None - I am a new grad.") before a "0 - 1 years" range (#306).
+  if (n === 0) {
+    const none = options.find((o) => /^(none|no experience)\b|\bnew grad/i.test(o.label.trim()));
+    if (none) return none;
+  }
   let lower: Option | null = null;
   let lowerHi = -Infinity;
   let bestPlus: Option | null = null;
@@ -248,11 +253,12 @@ function meaningOption(real: Option[], value: string, purpose: FieldPurpose | nu
       if (sameLevel.length) return sameDegree(sameLevel, value);
     }
   }
+  // Numbers in ranges first: "6" years is not June, whatever "1 - 4 years" looks like as a month (#306).
+  if (purpose === 'years_experience' || purpose === 'gpa' || purpose === 'edu_gpa' || purpose === 'salary_expectation') return rangeOption(answers, value);
   const month = monthOf(value);
   if (month && answers.some((o) => monthOf(o.label) || monthOf(o.value))) {
     return answers.find((o) => monthOf(o.label) === month || monthOf(o.value) === month) ?? null;
   }
-  if (purpose === 'years_experience' || purpose === 'gpa' || purpose === 'edu_gpa' || purpose === 'salary_expectation') return rangeOption(answers, value);
   return null;
 }
 
@@ -372,7 +378,9 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
       if (norm(name) === v) wanted.add(abbr.toLowerCase());
     }
   }
-  const exact = real.find((o) => wanted.has(norm(o.label)) || wanted.has(norm(o.value)));
+  // A number of years or a GPA is matched by what the option says: its value may be its position ("3" is the fourth option, #306).
+  const byLabel = purpose === 'years_experience' || purpose === 'gpa' || purpose === 'edu_gpa' || purpose === 'salary_expectation';
+  const exact = real.find((o) => wanted.has(norm(o.label)) || (!byLabel && wanted.has(norm(o.value))));
   if (exact) return exact;
   if (purpose === 'address') return sameAddress(real, value);
   if (purpose === 'location' || purpose === 'city') {
