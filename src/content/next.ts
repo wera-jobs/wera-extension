@@ -3,7 +3,7 @@
 // user approves the page. A button that submits the application is
 // reported as final and never pressed: the user submits.
 import type { NextButton } from '../shared/types';
-import { deepQueryAll, isHidden } from './fields';
+import { deepQueryAll, isHidden, slottedText } from './fields';
 import { press } from './fill';
 import { siteFor } from './sites';
 
@@ -14,10 +14,10 @@ const FINAL = /\b(submit|send (my )?application|apply( now)?|finish|complete (my
 // Never a way forward: going back, saving for later, leaving, signing in.
 const NOT = /\b(back|previous|prev|cancel|save (as )?draft|save for later|sign (in|up)|log ?in|create account|upload|add (another|more)|remove|delete|edit|with (indeed|linkedin|google|seek|xing|resume))\b/i;
 
-const CANDIDATES = 'button, input[type="submit"], input[type="button"], [role="button"], a[data-automation-id]';
+const CANDIDATES = 'button, input[type="submit"], input[type="button"], [role="button"], a[data-automation-id], spl-button';
 
 function textOf(el: HTMLElement): string {
-  const raw = el instanceof HTMLInputElement ? el.value : (el.getAttribute('aria-label') || el.textContent || '');
+  const raw = el instanceof HTMLInputElement ? el.value : (el.getAttribute('aria-label') || slottedText(el) || el.textContent || '');
   return raw.replace(/\s+/g, ' ').trim();
 }
 

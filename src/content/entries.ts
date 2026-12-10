@@ -6,7 +6,7 @@
 // schools, shaped the way the field takes it.
 import type { EntryPurpose, FieldPurpose, Profile } from '../shared/types';
 import { OR } from '../shared/markers';
-import type { Field } from './fields';
+import { deepQueryAll, slottedText, type Field } from './fields';
 
 export type Section = 'experience' | 'education';
 /** Any block a field may sit in: a job, a school, or a reference / emergency contact (whose details are never the applicant's). */
@@ -24,9 +24,9 @@ function headingText(el: Element): string {
   return (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
 }
 
-/** The section a field sits in, from its blocks' ids (Workday's "workExperience-3") or the nearest heading above it. */
+/** The section a field sits in, from its own or its blocks' ids (Workday's "workExperience-3", Greenhouse's "educations[0]") or the nearest heading above it. */
 export function sectionOf(el: HTMLElement): Block | null {
-  let n: Element | null = el.parentElement;
+  let n: Element | null = el;
   for (let depth = 0; n && depth < 18; depth++, n = n.parentElement) {
     const attrs = `${n.id} ${n.getAttribute('data-automation-id') ?? ''} ${n.getAttribute('data-section') ?? ''} ${n.getAttribute('name') ?? ''}`;
     if (REF_ATTR.test(attrs)) return 'reference';
@@ -213,21 +213,28 @@ const ADD_EXP = /^\+?\s*add( another| more| an?)?( work| job| employment)?( expe
 const ADD_EDU = /^\+?\s*add( another| more| an?)?( education| school| degree| institution)s?\b/i;
 const ADD_BARE = /^\+?\s*add( another| more| new)?\s*$/i;
 
-/** The button that adds another job (or school) block, when the page has one. */
+/** The button that adds another job (or school) block, when the page has one (including shadow-DOM web components like SmartRecruiters `spl-button`). */
 export function findAdder(root: ParentNode, section: Section): HTMLElement | null {
-  const buttons = [...root.querySelectorAll<HTMLElement>('button, [role="button"], a')].filter((b) => {
+  const buttons = deepQueryAll<HTMLElement>(root, 'button, [role="button"], a, spl-button').filter((b) => {
     const style = b.ownerDocument.defaultView?.getComputedStyle(b);
-    return !(b as HTMLButtonElement).disabled && style?.display !== 'none' && style?.visibility !== 'hidden';
+    return !(b as HTMLButtonElement).disabled && b.getAttribute('aria-disabled') !== 'true' && style?.display !== 'none' && style?.visibility !== 'hidden';
   });
+  const clickable = (b: HTMLElement): HTMLElement => (b.shadowRoot?.querySelector<HTMLElement>('button, [role="button"]') ?? b);
+  const labelOf = (b: HTMLElement): string => {
+    const aria = (b.getAttribute('aria-label') ?? '').trim();
+    const slot = slottedText(b);
+    return aria || slot || (b.textContent ?? '').replace(/\s+/g, ' ').trim();
+  };
   const re = section === 'experience' ? ADD_EXP : ADD_EDU;
   for (const b of buttons) {
-    const text = `${b.getAttribute('aria-label') ?? ''}`.trim() || (b.textContent ?? '').replace(/\s+/g, ' ').trim();
-    if (re.test(text) || re.test((b.textContent ?? '').replace(/\s+/g, ' ').trim())) return b;
+    const text = labelOf(b);
+    const body = slottedText(b) || (b.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (re.test(text) || re.test(body)) return clickable(b);
   }
-  // A bare "Add" under the section's heading (Workday).
+  // A bare "Add" under the section's heading (Workday, SmartRecruiters).
   for (const b of buttons) {
-    const text = (b.textContent ?? '').replace(/\s+/g, ' ').trim();
-    if (ADD_BARE.test(text) && sectionOf(b) === section) return b;
+    const text = slottedText(b) || (b.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (ADD_BARE.test(text) && sectionOf(b) === section) return clickable(b);
   }
   return null;
 }

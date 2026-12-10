@@ -105,57 +105,74 @@ const READ = () => {
   };
   const groups = new Map();
   for (const e of document.querySelectorAll('input,select,textarea')) {
-    if (['hidden', 'submit', 'button', 'search', 'image', 'reset'].includes(e.type) || e.closest('wera-panel,wera-assist')) continue;
+    const isSearchPicker = e.type === 'search' && (e.getAttribute('role') === 'combobox' || (e.getAttribute('aria-haspopup') === 'listbox' && !!e.getAttribute('aria-controls')));
+    if (['hidden', 'submit', 'button', 'image', 'reset'].includes(e.type) || (e.type === 'search' && !isSearchPicker) || e.closest('wera-panel,wera-assist')) continue;
     if (!seen(e) && e.type !== 'radio' && e.type !== 'checkbox') continue;
-    const label = (e.labels?.[0]?.textContent ?? e.getAttribute('aria-label') ?? e.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const wrap = e.closest('.field, .select-shell, .input-wrapper, [class*="select" i], [class*="field" i]') ?? e.parentElement;
+    const hiddenSib = wrap?.querySelector('input[type="hidden"][id]');
+    const sibLabel = hiddenSib?.id ? document.querySelector(`label[for="${CSS.escape(hiddenSib.id)}"]`)?.textContent : '';
+    const wrapLabel = wrap?.querySelector('label')?.textContent ?? '';
+    const label = (e.labels?.[0]?.textContent ?? sibLabel ?? e.getAttribute('aria-label') ?? (isSearchPicker || e.getAttribute('role') === 'combobox' ? wrapLabel : '') ?? e.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
     // react-select's required shim: an unlabelled input hidden from people and the keyboard,
-    // beside the real control (counted on its own). It is not a field (#308).
-    if (!label && e.type !== 'radio' && e.type !== 'checkbox' && (e.getAttribute('aria-hidden') === 'true' || e.tabIndex === -1)) continue;
+    // beside the real control (counted on its own). Keep search pickers and labelled comboboxes (#308, #331).
+    if (!label && !isSearchPicker && e.type !== 'radio' && e.type !== 'checkbox' && (e.getAttribute('aria-hidden') === 'true' || e.tabIndex === -1)) continue;
     const key = (e.type === 'radio' || e.type === 'checkbox') && e.name ? `g:${e.name}` : `f:${groups.size}`;
-    const required = e.required || e.getAttribute('aria-required') === 'true';
+    const required = e.required || e.getAttribute('aria-required') === 'true' || !!hiddenSib?.required || /\*/.test(label);
     // A dropdown's search box (react-select and the like) stays empty: its choice shows beside it.
     // Filled when the control shows text and no placeholder ("Select...").
     const shown = () => {
-      if (e.getAttribute('role') !== 'combobox' && !e.closest('[class*="select" i]')) return false;
+      if (hiddenSib && hiddenSib.value.trim()) return true;
+      if (!isSearchPicker && e.getAttribute('role') !== 'combobox' && !e.closest('[class*="select" i]')) return false;
       const box = e.closest('[class*="control" i]') ?? e.parentElement?.parentElement;
       return !!box?.textContent?.trim() && !box.querySelector('[class*="placeholder" i]');
     };
     const filled = e.tagName === 'SELECT' ? !!e.value : e.type === 'radio' || e.type === 'checkbox' ? e.checked : e.type === 'file' ? (e.files?.length ?? 0) > 0 : !!e.value.trim() || shown();
-    const g = groups.get(key) ?? { kind: e.type || e.tagName.toLowerCase(), label, required: false, filled: false };
+    const g = groups.get(key) ?? { kind: isSearchPicker ? 'combobox' : (e.type || e.tagName.toLowerCase()), label, required: false, filled: false };
     groups.set(key, { ...g, required: g.required || required, filled: g.filled || filled });
   }
   return [...groups.values()];
 };
 
 const runs = [];
-if (postings.length) await signIn(postings[0].url);
-for (const job of postings) {
-  const p = await ctx.newPage();
-  const run = { ...job, ok: false, fields: [] };
+let signedIn = false;
+for (let i = 0; i < postings.length && !signedIn; i++) {
   try {
-    await p.goto(job.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    await p.waitForTimeout(4000);
-    const tab = panel(p).getByRole('button', { name: 'Show the Wera panel' });
-    if (await tab.isVisible().catch(() => false)) await tab.click();
-    const go = panel(p).getByRole('button', { name: /^(Autofill|Apply with Wera)/ }).first();
-    await go.waitFor({ timeout: 25000 });
-    const t0 = Date.now();
-    await go.click();
-    await panel(p).getByRole('button', { name: /Fill again/ }).waitFor({ timeout: 150000 });
-    run.ms = Date.now() - t0;
-    await p.waitForTimeout(2500);
-    for (const f of p.frames()) run.fields.push(...(await f.evaluate(READ).catch(() => [])));
-    run.ok = true;
-    await p.screenshot({ path: `${outDir}/${job.name}-${runs.length}.png`, fullPage: true }).catch(() => {});
+    await signIn(postings[i].url);
+    signedIn = true;
   } catch (e) {
-    run.error = String(e).slice(0, 300);
-    run.panel = (await panel(p).innerText().catch(() => '')).slice(0, 2000);
-    await p.screenshot({ path: `${outDir}/${job.name}-${runs.length}-failed.png` }).catch(() => {});
+    console.error(`signIn failed on ${postings[i].name}: ${String(e).slice(0, 120)}`);
+  }
+}
+for (const job of postings) {
+  const run = { ...job, ok: false, fields: [] };
+  for (let attempt = 0; attempt < 2 && !run.ok; attempt++) {
+    const p = await ctx.newPage();
+    try {
+      await p.goto(job.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      await p.waitForTimeout(4000);
+      const tab = panel(p).getByRole('button', { name: 'Show the Wera panel' });
+      if (await tab.isVisible().catch(() => false)) await tab.click();
+      const go = panel(p).getByRole('button', { name: /^(Autofill|Apply with Wera)/ }).first();
+      await go.waitFor({ timeout: 25000 });
+      const t0 = Date.now();
+      await go.click();
+      await panel(p).getByRole('button', { name: /Fill again/ }).waitFor({ timeout: 150000 });
+      run.ms = Date.now() - t0;
+      await p.waitForTimeout(2500);
+      for (const f of p.frames()) run.fields.push(...(await f.evaluate(READ).catch(() => [])));
+      run.ok = true;
+      await p.screenshot({ path: `${outDir}/${job.name}-${runs.length}.png`, fullPage: true }).catch(() => {});
+    } catch (e) {
+      run.error = String(e).slice(0, 300);
+      run.panel = (await panel(p).innerText().catch(() => '')).slice(0, 2000);
+      if (attempt === 1) await p.screenshot({ path: `${outDir}/${job.name}-${runs.length}-failed.png` }).catch(() => {});
+    } finally {
+      await p.close().catch(() => {});
+    }
   }
   writeFileSync(`${outDir}/${job.name}-${runs.length}.json`, JSON.stringify(run, null, 1));
   console.error(`${job.name} ${run.ok ? `${run.fields.filter((f) => f.filled).length}/${run.fields.length} filled in ${run.ms} ms` : `failed: ${run.error?.slice(0, 100)}`}`);
   runs.push(run);
-  await p.close();
 }
 await ctx.close();
 

@@ -166,6 +166,16 @@ export function formatFor(el: HTMLInputElement | HTMLTextAreaElement, value: str
     const n = Number(m[1]!.replace(/,/g, '')) * (m[2] ? 1000 : 1);
     return Number.isFinite(n) ? String(n) : null;
   }
+  if (purpose === 'twitter') {
+    const ph = (el.getAttribute('placeholder') ?? '').toLowerCase();
+    const idName = `${el.id} ${el.getAttribute('name') ?? ''} ${el.getAttribute('aria-label') ?? ''}`.toLowerCase();
+    const host = (el.ownerDocument?.location?.hostname ?? '').toLowerCase();
+    const wantsHandle = /identifier|handle|username/.test(`${ph} ${idName}`) || ph.startsWith('@') || /twitter-input/.test(idName) || /(^|\.)smartrecruiters\.com$/.test(host);
+    if (wantsHandle) {
+      const m = /(?:(?:https?:\/\/)?(?:www\.)?(?:x\.com|twitter\.com)\/|@)([a-z0-9_]{1,30})/i.exec(value);
+      return m?.[1] ?? value.replace(/^@/, '').trim();
+    }
+  }
   if (type === 'url') {
     const u = normalizeUrl(value, purpose);
     return u || null;

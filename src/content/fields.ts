@@ -302,9 +302,35 @@ function isWrappingListbox(el: Element): boolean {
 
 const PLACEHOLDER = /^(select|choose|please (select|choose)|--|pick)/i;
 
+/**
+ * Text of a widget or option, including text projected through `<slot>`
+ * elements or sitting on the shadow host (e.g. SmartRecruiters `<spl-select-option>`).
+ */
+export function slottedText(node: HTMLElement): string {
+  const direct = clean(node.textContent);
+  if (direct) return direct;
+  const slots = node.querySelectorAll('slot');
+  if (slots.length) {
+    const parts: string[] = [];
+    for (const s of slots) {
+      for (const n of s.assignedNodes({ flatten: true })) {
+        const t = clean(n.textContent);
+        if (t) parts.push(t);
+      }
+    }
+    if (parts.length) return clean(parts.join(' '));
+  }
+  const root = node.getRootNode();
+  if (root instanceof ShadowRoot && root.host instanceof HTMLElement) {
+    const host = root.host;
+    return clean(host.textContent) || clean(host.getAttribute('label')) || clean(host.getAttribute('aria-label')) || clean(host.getAttribute('value'));
+  }
+  return clean(node.getAttribute('label')) || clean(node.getAttribute('aria-label'));
+}
+
 /** The value a custom dropdown shows, or '' while it shows its placeholder. */
 export function listboxValue(el: HTMLElement): string {
-  const t = clean(el.textContent);
+  const t = slottedText(el);
   return t && !PLACEHOLDER.test(t) ? t : '';
 }
 
@@ -488,11 +514,22 @@ export function collectFields(page: ParentNode, found?: Trap[], readonly = false
     const input = node as HTMLInputElement;
     const type = (input.type || 'text').toLowerCase();
     if (['hidden', 'submit', 'button', 'reset', 'image', 'password'].includes(type)) continue;
-    // A search box is a field only when it is a dropdown's search (role="combobox", a list it fills).
-    if (type === 'search' && node.getAttribute('role') !== 'combobox' && node.getAttribute('aria-autocomplete') !== 'list') continue;
+    // A search box is a field only when it is a dropdown's search (role="combobox", aria-autocomplete="list", or aria-haspopup="listbox" + aria-controls).
+    const isSearchCombobox = type === 'search' && (
+      node.getAttribute('role') === 'combobox'
+      || node.getAttribute('aria-autocomplete') === 'list'
+      || (node.getAttribute('aria-haspopup') === 'listbox' && !!node.getAttribute('aria-controls'))
+    );
+    if (type === 'search' && !isSearchCombobox) continue;
     if (input.disabled || input.readOnly) continue;
     if (type !== 'file' && isHidden(node)) continue;
-    const hints = clean(`${input.name} ${node.id} ${node.getAttribute('autocomplete') ?? ''} ${node.getAttribute('data-testid') ?? ''} ${node.getAttribute('data-test') ?? ''} ${node.getAttribute('data-qa') ?? ''}`).toLowerCase();
+    // Greenhouse search-suggestions pickers pair a visible search input with a hidden sibling carrying the real id/name/required/label[for].
+    const hiddenSibling = isSearchCombobox
+      ? node.closest('.field, .select-shell, .input-wrapper, [class*="select" i], [class*="field" i]')?.querySelector<HTMLInputElement>('input[type="hidden"][id], input[type="hidden"][name]')
+        ?? node.parentElement?.querySelector<HTMLInputElement>('input[type="hidden"][id], input[type="hidden"][name]')
+      : null;
+    const siblingLabel = hiddenSibling?.id ? scopeOf(node).querySelector<HTMLLabelElement>(`label[for="${CSS.escape(hiddenSibling.id)}"]`) : null;
+    const hints = clean(`${input.name} ${node.id} ${hiddenSibling?.name ?? ''} ${hiddenSibling?.id ?? ''} ${node.getAttribute('autocomplete') ?? ''} ${node.getAttribute('data-testid') ?? ''} ${node.getAttribute('data-test') ?? ''} ${node.getAttribute('data-qa') ?? ''}`).toLowerCase();
     if (type !== 'file' && isDecoy(node, hints)) {
       found?.push({ kind: 'decoy_field', text: labelFor(node).slice(0, 80) || input.name || 'a hidden box' });
       continue;
@@ -521,12 +558,15 @@ export function collectFields(page: ParentNode, found?: Trap[], readonly = false
       : node.tagName === 'TEXTAREA' ? 'textarea'
       : type === 'file' ? 'file'
       : type === 'checkbox' ? 'checkbox'
-      : node.getAttribute('role') === 'combobox' || node.getAttribute('aria-autocomplete') === 'list' || isWorkdayPrompt(node) ? 'combobox'
+      : node.getAttribute('role') === 'combobox' || node.getAttribute('aria-autocomplete') === 'list' || isSearchCombobox || isWorkdayPrompt(node) ? 'combobox'
       : 'text';
+    const raw = (siblingLabel ? clean(siblingLabel.textContent) : '') || rawLabel(node);
+    const meta = named(node, raw);
+    if (hiddenSibling?.required) meta.required = true;
     fields.push({
       id: idFor(node, readonly),
       kind,
-      ...named(node, rawLabel(node)),
+      ...meta,
       hints,
       autocomplete: (node.getAttribute('autocomplete') ?? '').toLowerCase(),
       inputType: type,
