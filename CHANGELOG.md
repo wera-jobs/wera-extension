@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.1](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.26.0...wera-extension-v0.26.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* SmartRecruiters handle/shadow-DOM/slotted options, sponsorship precision, Greenhouse search pickers, and live-test resilience ([#326](https://github.com/wera-jobs/wera-extension/issues/326)-[#331](https://github.com/wera-jobs/wera-extension/issues/331)) ([#332](https://github.com/wera-jobs/wera-extension/issues/332)) ([34439de](https://github.com/wera-jobs/wera-extension/commit/34439dee03059af2ff0e15b032d111ba004ca758))
+
 ## [0.26.0](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.25.0...wera-extension-v0.26.0) (2026-12-05)
 
 
