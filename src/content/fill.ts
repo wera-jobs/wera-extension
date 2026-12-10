@@ -4,7 +4,7 @@
 // files, and checking each value took. What to enter comes from
 // values.ts; which choice means it, from match.ts.
 import type { FieldPurpose, FillResult } from '../shared/types';
-import { ariaChecked, type Field, isHidden, isPressed, isRichText, isWorkdayPrompt, listboxValue, type Option, promptChoice, scopeOf } from './fields';
+import { ariaChecked, deepQueryAll, type Field, isHidden, isPressed, isRichText, isWorkdayPrompt, listboxValue, type Option, promptChoice, scopeOf, slottedText } from './fields';
 import { isPlaceholderOption, isProperName, matchOption, schoolFullName, searchText } from './match';
 import { norm } from './places';
 import { alternatives, choicesOf, firstChoice, formatFor } from './values';
@@ -109,8 +109,18 @@ function openOptions(el: HTMLElement): (Option & { node: HTMLElement })[] {
     );
   }
   for (const list of lists) {
-    const nodes = [...list.querySelectorAll<HTMLElement>(OPTION_SEL)].filter((o) => o.getAttribute('aria-disabled') !== 'true' && !isHidden(o));
-    if (nodes.length) return nodes.map((node) => ({ label: (node.textContent ?? '').trim(), value: '', node }));
+    const nodes = deepQueryAll<HTMLElement>(list, OPTION_SEL).filter((o) => o.getAttribute('aria-disabled') !== 'true' && !isHidden(o));
+    if (nodes.length) {
+      return nodes.map((node) => {
+        const root = node.getRootNode();
+        const host = root instanceof ShadowRoot && root.host instanceof HTMLElement ? root.host : null;
+        return {
+          label: slottedText(node),
+          value: node.getAttribute('value') ?? host?.getAttribute('value') ?? '',
+          node,
+        };
+      });
+    }
   }
   return [];
 }
@@ -567,6 +577,38 @@ export async function enterValue(f: Field, purpose: FieldPurpose | null, value: 
       if (!el.value.trim()) {
         res.status = 'review';
         res.note = `the form didn't accept "${shaped}"`;
+        return;
+      }
+      // Check if the site's own validation rejected the value (e.g. SmartRecruiters X/Twitter handle vs URL, #326).
+      const fieldError = (input: HTMLInputElement): string => {
+        const invalid = input.getAttribute('aria-invalid') === 'true' || (input.getRootNode() instanceof ShadowRoot && ((input.getRootNode() as ShadowRoot).host as HTMLElement | null)?.getAttribute('aria-invalid') === 'true');
+        if (!invalid) return '';
+        const errId = input.getAttribute('aria-errormessage') || input.getAttribute('aria-describedby') || '';
+        for (const id of errId.split(/\s+/).filter(Boolean)) {
+          const msg = (scopeOf(input).getElementById(id) ?? input.ownerDocument.getElementById(id))?.textContent?.trim();
+          if (msg) return msg;
+        }
+        const host = input.getRootNode() instanceof ShadowRoot ? (input.getRootNode() as ShadowRoot).host : input;
+        const box = host.closest('.field, .form-field, [class*="field" i], [class*="input" i]') ?? host.parentElement;
+        const alert = box?.querySelector<HTMLElement>('[role="alert"], [class*="error" i], [class*="invalid" i]');
+        return (alert && !isHidden(alert) ? alert.textContent?.trim() : '') || 'the form rejected this value';
+      };
+      await wait(40);
+      let errMsg = fieldError(el);
+      if (errMsg && purpose === 'twitter') {
+        const alt = /^https?:\/\//i.test(shaped)
+          ? shaped.replace(/^https?:\/\/(?:www\.)?(?:x\.com|twitter\.com)\//i, '').replace(/\/.*$/, '')
+          : `https://x.com/${shaped.replace(/^@/, '')}`;
+        if (alt && alt !== shaped) {
+          setNativeValue(el, alt);
+          await wait(40);
+          errMsg = fieldError(el);
+        }
+      }
+      if (errMsg) {
+        res.status = 'review';
+        res.note = errMsg.slice(0, 140);
+        res.value = el.value;
         return;
       }
       res.status = 'filled';

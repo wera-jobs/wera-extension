@@ -15,11 +15,11 @@ const NAMES: [RegExp, FieldPurpose | null][] = [
   [/^candidate-location$|^job_application\[location\]$/, 'location'],
   [/^(job_application\[)?resume\]?$/, 'resume'],
   [/^(job_application\[)?cover_letter\]?$/, 'cover_letter'],
-  [/^school--\d+$/, 'edu_school'],
-  [/^degree--\d+$/, 'edu_degree'],
-  [/^discipline--\d+$/, 'edu_major'],
-  [/^start-(month|year)--\d+$/, 'edu_start'],
-  [/^end-(month|year)--\d+$/, 'edu_end'],
+  [/^school--\d+$|^educations\[\d+\]\.school_name_id$/, 'edu_school'],
+  [/^degree--\d+$|^educations\[\d+\]\.degree_id$/, 'edu_degree'],
+  [/^discipline--\d+$|^educations\[\d+\]\.discipline_id$/, 'edu_major'],
+  [/^start-(month|year)--\d+$|^educations\[\d+\]\.start_date\.(month|year)$/, 'edu_start'],
+  [/^end-(month|year)--\d+$|^educations\[\d+\]\.end_date\.(month|year)$/, 'edu_end'],
   [/^gender$/, 'gender'],
   [/^hispanic_ethnicity$/, 'hispanic'],
   [/^race$/, 'race'],
@@ -30,16 +30,18 @@ const NAMES: [RegExp, FieldPurpose | null][] = [
 ];
 
 function purpose(f: Field): FieldPurpose | null | undefined {
-  const key = f.el.id || f.el.getAttribute('name') || '';
-  if (/^country$/.test(key)) {
-    // Greenhouse's phone country-code combobox uses id="country" next to #phone and lists "United States +1".
-    const hasPlus = f.options.some((o) => /\+\d{1,4}\b/.test(o.label));
-    const nearPhone = !!f.el.closest('fieldset, .field, .phone-input, [class*="phone" i]')?.querySelector('#phone, input[name*="phone" i], input[type="tel"]')
-      || !!f.el.parentElement?.parentElement?.querySelector('#phone, input[type="tel"]');
-    if (hasPlus || nearPhone) return 'phone_code';
-    return 'country';
+  const keys = [f.el.id, f.el.getAttribute('name') ?? '', ...f.hints.split(/\s+/)].filter(Boolean);
+  for (const key of keys) {
+    if (/^country$/.test(key)) {
+      // Greenhouse's phone country-code combobox uses id="country" next to #phone and lists "United States +1".
+      const hasPlus = f.options.some((o) => /\+\d{1,4}\b/.test(o.label));
+      const nearPhone = !!f.el.closest('fieldset, .field, .phone-input, [class*="phone" i]')?.querySelector('#phone, input[name*="phone" i], input[type="tel"]')
+        || !!f.el.parentElement?.parentElement?.querySelector('#phone, input[type="tel"]');
+      if (hasPlus || nearPhone) return 'phone_code';
+      return 'country';
+    }
+    for (const [re, p] of NAMES) if (re.test(key)) return p;
   }
-  for (const [re, p] of NAMES) if (re.test(key)) return p;
   return undefined;
 }
 
