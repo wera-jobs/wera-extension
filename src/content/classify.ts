@@ -42,7 +42,7 @@ const RULES: [FieldPurpose, RegExp][] = [
   ['github', /git\s*hub/],
   ['twitter', /twitter|\bx\.com\b|\bx \(twitter\)|^x( profile| handle| url)?$/],
   ['portfolio', /portfolio|personal (web)?site|website|personal url|other (link|url|website)|^url\b|webseite|site web|sitio web/],
-  ['needs_sponsorship', /sponsor|parrainage|patrocinio/],
+  ['needs_sponsorship', /^(?!.*\b(sponsored (conference|event|program|organi[sz]ation|team|club|content|post|workshop|hackathon|summit)|sponsor(s|ed) by|marketing sponsorship|corporate sponsorship)\b).*(visa sponsor|employment sponsor|work sponsor|immigration sponsor|h-?1b sponsor|\b(require|need|seeking)s?\b.{0,40}\bsponsor|sponsor(ship)?\b.{0,30}\b(visa|work|employment|immigration|h-?1b|authori[sz]ation|status|now or in the future)|^(visa |work |employment )?sponsorship\??$|parrainage|patrocinio)/],
   // "Will you require a work permit?", "Will you need us to support your immigration case?"; holding one is being authorized.
   ['authorized_to_work', /\b(hold|have|possess)\b.{0,12}\b(valid )?(work|working) permit/],
   ['needs_sponsorship', /\b(require|need)s?\b.{0,30}\b(work permit|working permit|immigration (case|support|assistance|sponsorship)|visa support)|support (for )?your immigration|visumsunterstutzung|besoin d.?un visa|requiere patrocinio/],
@@ -185,8 +185,9 @@ function generic(f: Field): FieldPurpose | null {
   // A follow-up to another answer ("If yes, please mention your Acme email address") asks
   // something only the user knows, not the detail it names.
   if (/^\(?if (yes|no|so|applicable|you answered|you selected|other)\b/.test(label)) return f.kind === 'textarea' ? 'question' : null;
-  // A site's search box asks for words to look up, never a detail ("Search the FSA Website").
-  if (f.inputType === 'search' || f.el.getAttribute('role') === 'searchbox' || /^search\b.*\b(site|website|jobs|help|faq|articles)\b|^search$/.test(label)) return null;
+  // A site's search box asks for words to look up, never a detail ("Search the FSA Website"),
+  // unless it is a dropdown's search combobox (Greenhouse School/Degree/Discipline pickers, #330).
+  if ((f.inputType === 'search' && f.kind !== 'combobox') || f.el.getAttribute('role') === 'searchbox' || /^search\b.*\b(site|website|jobs|help|faq|articles)\b|^search$/.test(label)) return null;
   if (f.inputType === 'email') return 'email';
   if (f.inputType === 'tel') {
     const hintText = `${label} ${f.hints.replace(/[_\-.]+/g, ' ').toLowerCase()}`;
