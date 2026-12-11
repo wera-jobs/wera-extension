@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.2](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.26.1...wera-extension-v0.26.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **autofill:** SmartRecruiters shadow-DOM city/entries, custom buttons, how_heard synonyms, and US +1 phone code disambiguation ([#335](https://github.com/wera-jobs/wera-extension/issues/335)) ([e0b4b1b](https://github.com/wera-jobs/wera-extension/commit/e0b4b1b4971c8a5e451b5e23359ddaf478e7dd41))
+
 ## [0.26.1](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.26.0...wera-extension-v0.26.1) (2026-12-10)
 
 
