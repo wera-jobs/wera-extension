@@ -4,7 +4,7 @@
 // files, and checking each value took. What to enter comes from
 // values.ts; which choice means it, from match.ts.
 import type { FieldPurpose, FillResult } from '../shared/types';
-import { ariaChecked, deepQueryAll, type Field, isHidden, isPressed, isRichText, isWorkdayPrompt, listboxValue, type Option, promptChoice, scopeOf, slottedText } from './fields';
+import { ariaChecked, deepQueryAll, type Field, hostOf, isHidden, isPressed, isRichText, isWorkdayPrompt, listboxValue, type Option, parentOf, promptChoice, scopeOf, slottedText } from './fields';
 import { isPlaceholderOption, isProperName, matchOption, schoolFullName, searchText } from './match';
 import { norm } from './places';
 import { alternatives, choicesOf, firstChoice, formatFor } from './values';
@@ -16,10 +16,10 @@ function typeSearch(el: HTMLInputElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
   if (setter) setter.call(el, value);
   else el.value = value;
-  el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
+  el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: value }));
   // Some boxes search on a typed character's key events, not on input (Lever's location).
   const key = value.slice(-1);
-  if (key) for (const type of ['keydown', 'keypress', 'keyup']) el.dispatchEvent(new KeyboardEvent(type, { key, code: `Key${key.toUpperCase()}`, bubbles: true }));
+  if (key) for (const type of ['keydown', 'keypress', 'keyup']) el.dispatchEvent(new KeyboardEvent(type, { key, code: `Key${key.toUpperCase()}`, bubbles: true, composed: true }));
 }
 
 /** Sets a value the way typing would, so React/Vue/Angular forms see it. */
@@ -33,12 +33,12 @@ export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement | HTML
   if (setter) setter.call(el, value);
   else el.value = value;
   const inputEv = el instanceof HTMLSelectElement
-    ? new Event('input', { bubbles: true })
-    : new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value });
+    ? new Event('input', { bubbles: true, composed: true })
+    : new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: value });
   el.dispatchEvent(inputEv);
   if (blur) {
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-    el.dispatchEvent(new Event('blur', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+    el.dispatchEvent(new Event('blur', { bubbles: true, composed: true }));
   }
 }
 
@@ -64,7 +64,7 @@ export function press(el: HTMLElement) {
 }
 
 function escape(el: HTMLElement) {
-  el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
 }
 
 const STYLE_ID = 'wera-fill-style';
@@ -87,24 +87,26 @@ export function wait(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-const OPTION_SEL = '[role="option"], [data-automation-id="promptOption"], [class*="select__option"], [id*="-option-"], [data-radix-collection-item]';
+const OPTION_SEL = '[role="option"], [data-automation-id="promptOption"], [class*="select__option"], [id*="-option-"], [data-radix-collection-item], spl-select-option, spl-autocomplete-option, spl-option';
 
-/** The visible options of an open dropdown: its own list when it names one, else any listbox or react-select portal on the page. */
+/** The visible options of an open dropdown: its own list when it names one, else any listbox or react-select portal on the page (including shadow DOM). */
 function openOptions(el: HTMLElement): (Option & { node: HTMLElement })[] {
   const scope = scopeOf(el);
   const doc = el.ownerDocument;
-  const ref = el.getAttribute('aria-controls') || el.getAttribute('aria-owns');
+  const host = hostOf(el);
+  const ref = el.getAttribute('aria-controls') || el.getAttribute('aria-owns') || host?.getAttribute('aria-controls') || host?.getAttribute('aria-owns');
   const lists: ParentNode[] = [];
   const own = ref ? scope.getElementById(ref) ?? doc.getElementById(ref) : null;
   if (own) lists.push(own);
   else {
-    // The list beside the field (a Workday prompt's results), then the newest popup
-    // (Workday/React-Select/Radix add portals at the end of the page), then any list on the page.
+    // The list beside the field (a Workday prompt's results or web-component host like <spl-select>),
+    // then the newest popup (Workday/React-Select/Radix/SmartRecruiters portals), then any listbox.
+    if (host) lists.push(host);
     const field = el.closest('[data-uxi-widget-type], [data-automation-id^="formField"]');
     if (field) lists.push(field);
     lists.push(
-      ...[...doc.querySelectorAll('[data-automation-widget="wd-popup"], [class*="select__menu"], [class*="menu-portal"], [data-radix-popper-content-wrapper]')].reverse(),
-      ...[...doc.querySelectorAll('[role="listbox"]')].reverse(),
+      ...[...doc.querySelectorAll('[data-automation-widget="wd-popup"], [class*="select__menu"], [class*="menu-portal"], [data-radix-popper-content-wrapper], spl-popover, spl-dropdown')].reverse(),
+      ...deepQueryAll(doc, '[role="listbox"]').reverse(),
       scope,
     );
   }
@@ -216,15 +218,15 @@ export function comboboxChoice(el: HTMLInputElement): string {
 export function focusField(el: HTMLElement) {
   el.focus?.();
   if (!el.ownerDocument.hasFocus()) {
-    el.dispatchEvent(new FocusEvent('focus'));
-    el.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    el.dispatchEvent(new FocusEvent('focus', { composed: true }));
+    el.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
   }
 }
 
 /** The arrow key a person presses to open a list: down and up, since some open on keyup (Greenhouse). */
 function arrowDown(el: HTMLElement) {
   for (const type of ['keydown', 'keyup']) {
-    el.dispatchEvent(new KeyboardEvent(type, { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40, bubbles: true, cancelable: true }));
+    el.dispatchEvent(new KeyboardEvent(type, { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40, bubbles: true, composed: true, cancelable: true }));
   }
 }
 
@@ -451,38 +453,45 @@ export async function verifyFileUpload(input: HTMLInputElement, fileName: string
   return { ok: false, note: 'the site did not accept the file: attach it yourself' };
 }
 
-// Text boxes that suggest places as you type (Lever's location, Google Places): a suggestion must be picked.
-const SUGGESTING = new Set<FieldPurpose>(['location', 'city']);
-const SUGGESTIONS = '[role="option"], .dropdown-location, [class*="suggestion"] li, [class*="suggestion-item"], [class*="autocomplete"] li, [class*="results"]:not([class*="no-results"]):not([class*="loading"]) > div, .pac-item';
+// Text boxes that suggest places as you type (Lever's location, SmartRecruiters <spl-autocomplete>, Google Places): a suggestion must be picked.
+const SUGGESTING = new Set<FieldPurpose>(['location', 'city', 'exp_location']);
+const SUGGESTIONS = '[role="option"], spl-autocomplete-option, spl-select-option, spl-option, .dropdown-location, [class*="suggestion"] li, [class*="suggestion-item"], [class*="autocomplete"] li, [class*="results"]:not([class*="no-results"]):not([class*="loading"]) > div, .pac-item';
 // "Loading...", "No results": what a list shows instead of suggestions.
 const NOT_A_SUGGESTION = /loading|no-results|empty|spinner/i;
 
-/** Suggestions showing beside a text box (in its field, or Google's list at the end of the page). */
+/** Suggestions showing beside a text box (across shadow roots, in its field, or Google's/portal list at the end of the page). */
 function suggestionsNear(el: HTMLElement): (Option & { node: HTMLElement })[] {
   const scopes: ParentNode[] = [];
-  let n: HTMLElement | null = el.parentElement;
-  for (let i = 0; n && i < 3; i++, n = n.parentElement) scopes.push(n);
-  scopes.push(...el.ownerDocument.querySelectorAll('.pac-container'));
+  let n: Element | null = parentOf(el);
+  for (let i = 0; n && i < 5; i++, n = parentOf(n)) scopes.push(n);
+  scopes.push(...el.ownerDocument.querySelectorAll('.pac-container, spl-popover, spl-dropdown'));
   for (const scope of scopes) {
-    const nodes = [...scope.querySelectorAll<HTMLElement>(SUGGESTIONS)].filter((o) => o !== el && !o.contains(el) && !isHidden(o) && (o.textContent ?? '').trim()
-      && !NOT_A_SUGGESTION.test(`${o.className} ${o.parentElement?.className ?? ''}`) && !/^(loading|searching)\b/i.test((o.textContent ?? '').trim()));
-    if (nodes.length) return nodes.map((node) => ({ label: (node.textContent ?? '').replace(/\s+/g, ' ').trim(), value: '', node }));
+    const nodes = deepQueryAll<HTMLElement>(scope, SUGGESTIONS).filter((o) => {
+      if (o === el || o.contains(el) || isHidden(o)) return false;
+      const lbl = slottedText(o);
+      return !!lbl
+        && !NOT_A_SUGGESTION.test(`${typeof o.className === 'string' ? o.className : ''} ${typeof o.parentElement?.className === 'string' ? o.parentElement.className : ''}`)
+        && !/^(loading|searching)\b/i.test(lbl);
+    });
+    if (nodes.length) return nodes.map((node) => ({ label: slottedText(node), value: node.getAttribute('value') ?? '', node }));
   }
   return [];
 }
 
 /**
  * Whether a text box suggests as you type (so a suggestion must be
- * picked): it says so (aria), or its name or the list beside it does.
+ * picked): it says so (aria), or its name, shadow host (`<spl-autocomplete>`), or the list beside it does.
  * Plain boxes are filled at once instead of waiting for a list.
  */
 export function looksSuggesting(el: HTMLInputElement): boolean {
   if (el.getAttribute('aria-autocomplete') || el.getAttribute('role') === 'combobox' || el.getAttribute('aria-haspopup')) return true;
-  if (/location|autocomplete|typeahead|places|suggest|geo/i.test(`${el.className} ${el.id} ${el.name} ${el.getAttribute('data-qa') ?? ''}`)) return true;
-  // A list in the box's own wrapper (one holding no other field), as Lever has.
-  let n: HTMLElement | null = el.parentElement;
-  for (let i = 0; n && i < 3 && n.querySelectorAll('input, select, textarea').length === 1; i++, n = n.parentElement) {
-    if (n.querySelector('[class*="dropdown"], [class*="autocomplete"], [class*="suggest"], [class*="results"], [role="listbox"]')) return true;
+  const host = hostOf(el);
+  const hostInfo = host ? `${host.localName} ${host.className} ${host.id} ${host.getAttribute('data-test') ?? ''} ${host.getAttribute('aria-autocomplete') ?? ''}` : '';
+  if (/location|autocomplete|typeahead|places|suggest|geo/i.test(`${el.className} ${el.id} ${el.name} ${el.getAttribute('data-qa') ?? ''} ${hostInfo}`)) return true;
+  // A list in the box's own wrapper (one holding no other field), as Lever or SmartRecruiters has.
+  let n: Element | null = parentOf(el);
+  for (let i = 0; n && i < 4 && n.querySelectorAll('input, select, textarea').length <= 1; i++, n = parentOf(n)) {
+    if (n.querySelector('[class*="dropdown"], [class*="autocomplete"], [class*="suggest"], [class*="results"], [role="listbox"], spl-autocomplete-option, spl-popover')) return true;
   }
   return !!el.ownerDocument.querySelector('.pac-container');
 }
@@ -682,8 +691,10 @@ export async function enterValue(f: Field, purpose: FieldPurpose | null, value: 
       }
       for (const hit of hits) {
         if (chosen(hit)) continue;
-        if (f.kind === 'buttons' || !(hit.el instanceof HTMLInputElement)) press(hit.el!);
-        else check(hit.el);
+        if (f.kind === 'buttons' || !(hit.el instanceof HTMLInputElement)) {
+          const target = hit.el!.shadowRoot?.querySelector<HTMLElement>('button, [role="button"]') ?? hit.el!;
+          press(target);
+        } else check(hit.el);
       }
       res.status = 'filled';
       res.value = hits.map((o) => o.label).join(' | ');

@@ -5,7 +5,7 @@
 // and Breezy. Each maps the system's own field names/ids, Next button,
 // and pre-form gates where they differ from generic reading.
 import type { FieldPurpose } from '../../shared/types';
-import type { Field } from '../fields';
+import { deepQueryAll, hostHints, type Field } from '../fields';
 import type { Site, Step } from './types';
 
 type Rule = [RegExp, FieldPurpose | null];
@@ -19,6 +19,7 @@ function fieldKey(f: Field): string {
     f.el.getAttribute('data-qa') ?? '',
     f.el.getAttribute('data-automation') ?? '',
     f.el.getAttribute('data-uxi-element-id') ?? '',
+    hostHints(f.el),
   ];
   return parts.filter(Boolean).join(' ').toLowerCase();
 }
@@ -37,7 +38,7 @@ function matchRules(rules: Rule[]): (f: Field) => FieldPurpose | null | undefine
 
 function firstVisible(doc: Document, selectors: string[]): HTMLElement | null {
   for (const sel of selectors) {
-    const el = doc.querySelector<HTMLElement>(sel);
+    const el = deepQueryAll<HTMLElement>(doc, sel)[0] ?? null;
     if (el && !(el as HTMLButtonElement).disabled) return el;
   }
   return null;

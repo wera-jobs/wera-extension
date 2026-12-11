@@ -138,6 +138,8 @@ export function classify(f: Field): FieldPurpose | null {
   if (f.section) {
     const e = f.section === 'reference' ? null : entryPurpose(f, f.section);
     if (e) return e;
+    // Optional description/notes textareas inside Education (e.g. SmartRecruiters) are not essay questions.
+    if (f.section === 'education' && f.kind === 'textarea') return null;
     const p = generic(f);
     // A reference's name and email, a supervisor's phone: never the applicant's own.
     return p && ABOUT_APPLICANT.has(p) ? null : p;

@@ -398,30 +398,21 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
     }
     return null;
   }
+  // "Where did you hear about us?" semantic synonyms: "Company Site" / "Company Website" matches "Career Page", etc.
+  if (purpose === 'how_heard') {
+    const heard = howHeardOption(real, value);
+    if (heard) return heard;
+  }
   const wanted = new Set([v]);
   if (purpose === 'country' || purpose === 'phone_code') {
     if (US_NAMES.includes(v)) US_NAMES.forEach((n) => wanted.add(norm(n)));
     for (const alias of countryAliases(value)) wanted.add(alias);
   }
   if (purpose === 'phone_code') {
-    const plusMatch = /^\+\d{1,4}$/.test(v) ? v : US_NAMES.includes(v) ? '+1' : '';
-    if (plusMatch) wanted.add(plusMatch);
-    // Prefer an option that matches BOTH country name/alias and calling code (disambiguates "United States +1" vs "Canada +1").
-    const plusCodes = [...wanted].filter((w) => /^\+\d{1,4}$/.test(w));
-    const names = [...wanted].filter((w) => !/^\+\d{1,4}$/.test(w) && w.length >= 2);
-    const hasCode = (label: string, code: string) => new RegExp(`(?:^|[^\\d])${code.replace('+', '\\+')}(?:$|[^\\d])`).test(label);
-    const hasName = (label: string, name: string) => new RegExp(`(^| )${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`).test(norm(label));
-    if (plusCodes.length && names.length) {
-      const both = real.find((o) => plusCodes.some((c) => hasCode(o.label, c)) && names.some((n) => hasName(o.label, n)));
-      if (both) return both;
-    }
-    if (plusCodes.length) {
-      const exactCode = real.find((o) => plusCodes.some((c) => norm(o.label) === c || norm(o.value) === c));
-      if (exactCode) return exactCode;
-      // For unique non-+1 calling codes (e.g. +254, +44, +91), matching the calling code in the option label is unambiguous.
-      const codeHits = real.filter((o) => plusCodes.some((c) => hasCode(o.label, c)));
-      if (codeHits.length === 1) return codeHits[0]!;
-    }
+    const phoneHit = phoneCodeOption(real, value, wanted);
+    if (phoneHit) return phoneHit;
+    // Never fall through to generic `o.value` matching for phone_code (which would pick "American Samoa +1" for "+1").
+    return null;
   }
   if (purpose === 'state') {
     const up = value.trim().toUpperCase();
@@ -449,9 +440,119 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
     real.find((o) => [...wanted].some((w) => w.length > 2 && norm(o.label).startsWith(w))) ??
     (purpose && NAMED.has(purpose) ? sameName(real, value) : null) ??
     // A whole-word match ("Computer Science" in "B.S. Computer Science", "US" in "+1 (US)"), never inside a word ("male" in "female").
-    real.find((o) => [...wanted].some((w) => (w.length > 3 || (purpose === 'phone_code' && w.length >= 2)) && new RegExp(`(^| )${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`).test(norm(o.label)))) ??
+    real.find((o) => [...wanted].some((w) => w.length > 3 && new RegExp(`(^| )${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`).test(norm(o.label)))) ??
     null
   );
+}
+
+/** Semantic families for "How did you hear about this job?" so "Company Site" matches "Career Page", etc. */
+const HOW_HEARD_FAMILIES: { id: string; match: RegExp; prefer?: RegExp }[] = [
+  {
+    id: 'company_site',
+    match: /\b(company|corporate|employer|our|official)\b.{0,20}\b(web ?site|site|careers?|page|portal)\b|\bcareers? (page|site|portal|web ?site)\b|^web ?site$|^company$|^direct$/i,
+    prefer: /\b(company|careers?) (web ?site|site|page|portal)\b/i,
+  },
+  {
+    id: 'linkedin',
+    match: /\blinked ?in\b/i,
+  },
+  {
+    id: 'job_board',
+    match: /\b(job ?board|online job|job ?site|job ?search|job ?portal|wera|indeed|glassdoor|ziprecruiter|monster|builtin|wellfound|angellist|handshake|dice|otta|simplify|jobright|simplyhired|careerbuilder)\b/i,
+    prefer: /\b(job ?board|online job|other job ?board)\b/i,
+  },
+  {
+    id: 'social_media',
+    match: /\b(social media|social network|twitter|facebook|instagram|tiktok|youtube|reddit)\b/i,
+  },
+  {
+    id: 'referral',
+    match: /\b(referral|referred|employee referral|friend|colleague|word of mouth)\b/i,
+  },
+  {
+    id: 'recruiter',
+    match: /\b(recruiter|recruiting|headhunter|agency|sourcer|staffing|outreach)\b/i,
+  },
+  {
+    id: 'event',
+    match: /\b(event|conference|career fair|job fair|university|campus|college|hackathon|meetup|webinar)\b/i,
+  },
+];
+
+function howHeardOption(real: Option[], value: string): Option | null {
+  const v = norm(value);
+  // Exact match always wins first.
+  const exact = real.find((o) => norm(o.label) === v || norm(o.value) === v);
+  if (exact) return exact;
+  const fam = HOW_HEARD_FAMILIES.find((f) => f.match.test(value));
+  if (fam) {
+    const candidates = real.filter((o) => fam.match.test(o.label));
+    if (candidates.length) {
+      if (fam.prefer) {
+        const preferred = candidates.find((o) => fam.prefer!.test(o.label));
+        if (preferred) return preferred;
+      }
+      return candidates[0]!;
+    }
+    // LinkedIn -> Social Media fallback if LinkedIn is not listed explicitly.
+    if (fam.id === 'linkedin') {
+      const social = real.find((o) => /\bsocial media\b|\bsocial network\b/i.test(o.label));
+      if (social) return social;
+    }
+  }
+  // If the specific source (e.g. "Wera" or "Company Website") is absent, prefer "Other" over leaving blank.
+  return real.find((o) => /^other\b/i.test(o.label.trim())) ?? null;
+}
+
+/**
+ * Matches a phone country-code dropdown option without ever picking a wrong
+ * NANP territory like "American Samoa +1" when the user wants United States (+1).
+ */
+function phoneCodeOption(real: Option[], value: string, wanted: Set<string>): Option | null {
+  const rawTrim = value.trim();
+  const v = norm(rawTrim);
+  const rawPlus = /^\+\d{1,4}$/.test(rawTrim) ? rawTrim : '';
+  const plusCodes = new Set<string>();
+  if (rawPlus) plusCodes.add(rawPlus);
+  if (US_NAMES.includes(v)) plusCodes.add('+1');
+  // Bare "+1" with no country name defaults to United States rather than alphabetical "American Samoa +1".
+  if (rawPlus === '+1') US_NAMES.forEach((n) => wanted.add(norm(n)));
+
+  const names = [...wanted].filter((w) => !/^\+?\d{1,4}$/.test(w) && w.length >= 2);
+  const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const hasCode = (label: string, code: string) => {
+    const digits = code.replace(/^\+/, '');
+    return new RegExp(`(?:^|[^\\d])(?:\\+${digits}|\\(${digits}\\)|\\s${digits}$)(?:$|[^\\d])`).test(label.trim());
+  };
+  const isTerritory = (label: string) => /minor outlying|virgin islands|samoa/i.test(label);
+  const hasName = (label: string, name: string) => !isTerritory(label) && new RegExp(`(^| )${escapeRe(name)}( |$)`).test(norm(label));
+
+  // 1. Both country name/alias AND calling code in label ("United States +1", "United States (+1)", "USA (1)").
+  if (plusCodes.size && names.length) {
+    const both = real.find((o) => [...plusCodes].some((c) => hasCode(o.label, c)) && names.some((n) => hasName(o.label, n)));
+    if (both) return both;
+  }
+  // 2. Exact country ISO code on option value (e.g. value="US" or "USA") when not a conflicting territory.
+  if (names.length) {
+    const byIso = real.find((o) => !isTerritory(o.label) && names.some((n) => norm(o.value) === n && n.length <= 3));
+    if (byIso) return byIso;
+  }
+  // 3. Country name/alias in label ("United States", "United Kingdom").
+  if (names.length) {
+    const byExactName = real.find((o) => !isTerritory(o.label) && names.includes(norm(o.label)));
+    if (byExactName) return byExactName;
+    const byName = real.find((o) => names.some((n) => hasName(o.label, n)));
+    if (byName) return byName;
+  }
+  // 4. Label is purely the calling code ("+1", "+44") with no country name.
+  if (plusCodes.size) {
+    const pureCode = real.find((o) => [...plusCodes].some((c) => o.label.trim() === c || o.label.trim() === c.slice(1)));
+    if (pureCode) return pureCode;
+    // 5. Unique non-shared calling code (e.g. +254, +91): only match if exactly 1 option has that code.
+    const codeHits = real.filter((o) => [...plusCodes].some((c) => hasCode(o.label, c)));
+    if (codeHits.length === 1) return codeHits[0]!;
+  }
+  return null;
 }
 
 /** What to type into a searchable dropdown so the right option shows: full names, not codes. */
