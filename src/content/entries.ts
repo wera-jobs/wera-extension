@@ -6,7 +6,7 @@
 // schools, shaped the way the field takes it.
 import type { EntryPurpose, FieldPurpose, Profile } from '../shared/types';
 import { OR } from '../shared/markers';
-import { deepQueryAll, slottedText, type Field } from './fields';
+import { deepQueryAll, parentOf, slottedText, type Field } from './fields';
 
 export type Section = 'experience' | 'education';
 /** Any block a field may sit in: a job, a school, or a reference / emergency contact (whose details are never the applicant's). */
@@ -24,11 +24,11 @@ function headingText(el: Element): string {
   return (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
 }
 
-/** The section a field sits in, from its own or its blocks' ids (Workday's "workExperience-3", Greenhouse's "educations[0]") or the nearest heading above it. */
+/** The section a field sits in, from its own or its blocks' ids/tags (Workday's "workExperience-3", Greenhouse's "educations[0]", SmartRecruiters' "<oc-experience>" across shadow DOM) or the nearest heading above it. */
 export function sectionOf(el: HTMLElement): Block | null {
   let n: Element | null = el;
-  for (let depth = 0; n && depth < 18; depth++, n = n.parentElement) {
-    const attrs = `${n.id} ${n.getAttribute('data-automation-id') ?? ''} ${n.getAttribute('data-section') ?? ''} ${n.getAttribute('name') ?? ''}`;
+  for (let depth = 0; n && depth < 24; depth++, n = parentOf(n)) {
+    const attrs = `${n.localName} ${n.id} ${n.getAttribute('data-automation-id') ?? ''} ${n.getAttribute('data-section') ?? ''} ${n.getAttribute('data-test') ?? ''} ${n.getAttribute('data-testid') ?? ''} ${n.getAttribute('data-qa') ?? ''} ${n.getAttribute('formcontrolname') ?? ''} ${n.getAttribute('name') ?? ''}`;
     if (REF_ATTR.test(attrs)) return 'reference';
     if (EDU_ATTR.test(attrs)) return 'education';
     if (EXP_ATTR.test(attrs) && !/years/i.test(attrs)) return 'experience';
@@ -94,7 +94,7 @@ export function entryPurpose(f: Field, section: Section): EntryPurpose | null {
   }
   if (/school|university|college|institution/.test(text)) return 'edu_school';
   if (/field of study|major|discipline|concentration|area of study|program|specialization/.test(text)) return 'edu_major';
-  if (/\bdegree\b|qualification|level of education/.test(text)) return 'edu_degree';
+  if (/\bdegree\b|qualification|level of education|diploma/.test(text)) return 'edu_degree';
   if (/\bgpa\b|grade point|overall result|grade\b/.test(text)) return 'edu_gpa';
   if (isDate) return END.test(text) && !START.test(text) ? 'edu_end' : 'edu_start';
   return null;

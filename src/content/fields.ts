@@ -135,7 +135,7 @@ function textOf(el: Element | null, groupName?: string): string {
     if (n.nodeType !== Node.ELEMENT_NODE) return;
     const e = n as HTMLElement;
     if (NOT_LABEL.has(e.tagName.toUpperCase()) || optionLabels.has(e) || e.hidden || e.getAttribute('aria-hidden') === 'true') return;
-    if (e.matches(`[role="radio"], [role="option"], [role="listbox"], ${LISTBOX}`)) return;
+    if (e.matches(`[role="radio"], [role="option"], [role="listbox"], [role="button"], spl-button, ${LISTBOX}`)) return;
     const style = view?.getComputedStyle(e);
     if (style && boxConcealed(style)) return;
     for (const c of e.childNodes) walk(c);
@@ -161,12 +161,12 @@ const CONTROLS = 'input, select, textarea';
 const LISTBOX = 'button[aria-haspopup="listbox"], [role="combobox"]:not(input):not(select), [role="button"][aria-haspopup="listbox"]';
 const FIELDS = `${CONTROLS}, ${LISTBOX}`;
 
-/** The nearest ancestor (up to 5 levels) holding only this control (or its radio group), so its text is this field's label. */
+/** The nearest ancestor (up to 5 levels, crossing shadow roots) holding only this control (or its radio group), so its text is this field's label. */
 function wrapper(el: Element, groupName?: string): Element | null {
   const groupSize = groupName ? scopeOf(el).querySelectorAll(`input[name="${CSS.escape(groupName)}"]`).length : 1;
   let best: Element | null = null;
-  let n = el.parentElement;
-  for (let i = 0; n && i < 6; i++, n = n.parentElement) {
+  let n = parentOf(el);
+  for (let i = 0; n && i < 6; i++, n = parentOf(n)) {
     const controls = [...n.querySelectorAll(FIELDS)].filter((c) => (c as HTMLInputElement).type !== 'hidden' && !isWrappingListbox(c));
     const members = groupName ? controls.filter((c) => (c as HTMLInputElement).name === groupName).length : 1;
     const others = controls.filter((c) => (groupName ? (c as HTMLInputElement).name !== groupName : c !== el));
@@ -219,7 +219,29 @@ function textOver(el: HTMLElement, own: string): string {
 }
 
 /** The element around one, across a web component's edge. */
-const parentOf = (el: Element): Element | null => el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? (el.getRootNode() as ShadowRoot).host : null);
+export const parentOf = (el: Element): Element | null => el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? (el.getRootNode() as ShadowRoot).host : null);
+
+/** The shadow host wrapping a control inside a web component (e.g. SmartRecruiters `<spl-input>`), if any. */
+export function hostOf(el: Element): HTMLElement | null {
+  const r = el.getRootNode();
+  return r instanceof ShadowRoot && r.host instanceof HTMLElement ? r.host : null;
+}
+
+/** Attribute hints from a shadow host (`formcontrolname`, `data-test`, `name`, `id`, tag name). */
+export function hostHints(el: Element): string {
+  const host = hostOf(el);
+  if (!host) return '';
+  return clean([
+    host.localName,
+    host.getAttribute('name'),
+    host.id,
+    host.getAttribute('formcontrolname'),
+    host.getAttribute('data-test'),
+    host.getAttribute('data-testid'),
+    host.getAttribute('data-qa'),
+    host.getAttribute('data-automation-id'),
+  ].filter(Boolean).join(' ')).toLowerCase();
+}
 
 /** A field's label as the page shows it, required marker ("*") included. */
 function rawLabel(el: HTMLElement, groupName?: string): string {
@@ -267,6 +289,13 @@ function labelText(el: HTMLElement, groupName?: string): string {
     if (parentLabel && textOf(parentLabel)) return textOf(parentLabel);
     const aria = clean(el.getAttribute('aria-label'));
     if (aria && !NO_NAME.test(aria) && !(UPLOAD_WORDS.test(aria) && (el as HTMLInputElement).type === 'file')) return aria;
+    const host = hostOf(el);
+    if (host) {
+      const hostBy = labelledBy(scopeOf(host), host.getAttribute('aria-labelledby'));
+      if (hostBy) return hostBy;
+      const hostLbl = clean(host.getAttribute('label') || host.getAttribute('aria-label'));
+      if (hostLbl && !NO_NAME.test(hostLbl)) return hostLbl;
+    }
   }
   const w = wrapper(el, groupName);
   const wt = textOf(w, groupName);
@@ -336,9 +365,18 @@ export function listboxValue(el: HTMLElement): string {
 
 const PRESSED = /(^|[\s_-])(active|selected|checked|pressed)/i;
 
-/** Whether a choice button looks chosen. */
+/** Whether a choice button looks chosen (including custom web-component buttons). */
 export function isPressed(b: HTMLElement): boolean {
-  return ['aria-pressed', 'aria-checked', 'aria-selected'].some((a) => b.getAttribute(a) === 'true') || PRESSED.test(b.className);
+  const checkOne = (el: HTMLElement) =>
+    ['aria-pressed', 'aria-checked', 'aria-selected'].some((a) => el.getAttribute(a) === 'true')
+    || ['on', 'active', 'checked', 'selected'].includes((el.getAttribute('data-state') ?? '').toLowerCase())
+    || el.getAttribute('data-selected') === 'true'
+    || el.getAttribute('data-active') === 'true'
+    || el.hasAttribute('selected')
+    || PRESSED.test(typeof el.className === 'string' ? el.className : '');
+  if (checkOne(b)) return true;
+  const inner = b.shadowRoot?.querySelector<HTMLElement>('button, [role="button"]');
+  return inner ? checkOne(inner) : false;
 }
 
 /** Whether an element is a rich-text editor (a contenteditable box or an ARIA textbox that is no input). */
@@ -353,17 +391,33 @@ export function ariaChecked(el: Element): boolean {
 }
 
 /** A segmented or pill choice group's look ("Remote / Hybrid / On-site"): not a toolbar of actions. */
-const CHOICE_GROUP = /segment|toggle|choice|option|pill|radio|yesno|button-?group|btn-?group/i;
+const CHOICE_GROUP = /segment|toggle|choice|option|pill|radio|yesno|button-?group|btn-?group|answer/i;
+const ACTION_BUTTON = /^(submit|cancel|next|back|previous|continue|save|apply|add|remove|delete|edit|upload|close|done|skip|reset|clear|search|sign in|log in|register|create account|preview|download|share)$/i;
+const YES_NO_SET = /^(yes|no|n\/a|not applicable|not sure|unsure|prefer not to say|decline|true|false)$/i;
+const KNOWN_CHOICE_SET = /^(remote|hybrid|on-?site|in-?office|full-?time|part-?time|contract|internship|male|female|non-?binary|man|woman|other|prefer not to say|decline to self-?identify)$/i;
+
+function isChoiceButtonEl(el: Element): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.tagName === 'BUTTON') return true;
+  if (el.getAttribute('role') === 'button' && el.getAttribute('aria-haspopup') !== 'listbox') return true;
+  if (el.localName.includes('-') && /button/i.test(el.localName)) return true;
+  return false;
+}
 
 /**
- * Choice buttons in a row (Ashby's Yes/No, "Remote / Hybrid / On-site",
- * "Yes / No / Prefer not to say"), starting at the row's first button.
+ * Choice buttons in a row (Ashby's Yes/No, custom role="button" / web-component
+ * pill groups, "Remote / Hybrid / On-site", "Yes / No / Prefer not to say"),
+ * starting at the row's first button.
  */
 function yesNoButtons(button: HTMLElement, readonly = false): Field | null {
+  // Skip inner shadow <button> of a custom button host: the host itself is the choice cell.
+  const host = hostOf(button);
+  if (host && /button/i.test(host.localName)) return null;
   const parent = button.parentElement;
   if (!parent) return null;
   // A button wrapped one level (each in its own span or div) still counts as the row's.
-  const row = (p: HTMLElement) => [...p.children].map((c) => (c.tagName === 'BUTTON' ? c : c.children.length === 1 && c.firstElementChild?.tagName === 'BUTTON' ? c.firstElementChild : null));
+  const unwrap = (c: Element): HTMLElement | null => (isChoiceButtonEl(c) ? c as HTMLElement : c.children.length === 1 && c.firstElementChild && isChoiceButtonEl(c.firstElementChild) ? c.firstElementChild as HTMLElement : null);
+  const row = (p: HTMLElement) => [...p.children].map(unwrap);
   let box: HTMLElement = parent;
   let cells = row(box);
   if (cells.some((c) => !c) && parent.parentElement && parent.children.length === 1) {
@@ -372,25 +426,26 @@ function yesNoButtons(button: HTMLElement, readonly = false): Field | null {
   }
   if (cells.some((c) => !c)) return null;
   const buttons = cells as HTMLElement[];
-  if (buttons[0] !== button || buttons.length < 2 || buttons.length > 6) return null;
+  if (buttons[0] !== button || buttons.length < 2 || buttons.length > 12) return null;
   // Checkboxes, switches and radios drawn as buttons are read as what they are.
   if (buttons.some((b) => /^(checkbox|switch|radio|menuitem|tab)$/.test(b.getAttribute('role') ?? ''))) return null;
-  const words = buttons.map((b) => clean(b.textContent));
-  if (words.some((w) => !w || w.length > 40)) return null;
-  const yesNo = buttons.length === 2 && /^yes$/i.test(words[0]!) && /^no$/i.test(words[1]!);
-  const looksLikeChoices = box.getAttribute('role') === 'group' || CHOICE_GROUP.test(`${box.className} ${box.getAttribute('data-testid') ?? ''}`)
-    || buttons.some((b) => b.hasAttribute('aria-pressed'));
-  if (!yesNo && !looksLikeChoices) return null;
+  const words = buttons.map((b) => slottedText(b) || clean(b.textContent));
+  if (words.some((w) => !w || w.length > 50 || ACTION_BUTTON.test(w))) return null;
+  const yesNo = buttons.length >= 2 && buttons.length <= 4 && words.some((w) => /^yes$/i.test(w)) && words.some((w) => /^no$/i.test(w)) && words.every((w) => YES_NO_SET.test(w));
+  const knownSet = buttons.length >= 2 && buttons.length <= 6 && words.every((w) => KNOWN_CHOICE_SET.test(w));
+  const looksLikeChoices = box.getAttribute('role') === 'group' || CHOICE_GROUP.test(`${typeof box.className === 'string' ? box.className : ''} ${box.getAttribute('data-testid') ?? ''} ${box.getAttribute('data-test') ?? ''}`)
+    || buttons.some((b) => b.hasAttribute('aria-pressed') || b.hasAttribute('data-state') || b.hasAttribute('data-selected'));
+  if (!yesNo && !knownSet && !looksLikeChoices) return null;
   // A cookie or consent banner's buttons are no question of the application.
   if (box.closest('[id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [id*="onetrust" i], [class*="onetrust" i], [aria-label*="cookie" i], [id*="gdpr" i], [class*="gdpr" i]')
     || /\bcookies?\b/i.test(textOf(box.parentElement ?? box).slice(0, 300))) return null;
   const parent2 = box;
   let raw = box.getAttribute('aria-label') ?? '';
-  for (let n: Element | null = parent2.parentElement, i = 0; n && i < 4 && !raw; n = n.parentElement, i++) raw = textOf(n).slice(0, 300);
+  for (let n: Element | null = parentOf(parent2), i = 0; n && i < 5 && !raw; n = parentOf(n), i++) raw = textOf(n).slice(0, 300);
   if (!raw) return null;
   return {
     id: idFor(parent2, readonly), kind: 'buttons', ...named(parent2, raw), hints: '', autocomplete: '', inputType: 'buttons', el: parent2,
-    options: buttons.map((b) => ({ label: clean(b.textContent), value: clean(b.textContent), el: b })),
+    options: buttons.map((b, idx) => ({ label: words[idx]!, value: words[idx]!, el: b })),
   };
 }
 
@@ -497,16 +552,16 @@ export function collectFields(page: ParentNode, found?: Trap[], readonly = false
   const root = dialogWithForm(page) ?? page;
   const fields: Field[] = [];
   const groups = new Map<string, Field>();
-  for (const node of deepQueryAll<HTMLElement>(root, `${FIELDS}, button`)) {
+  for (const node of deepQueryAll<HTMLElement>(root, `${FIELDS}, button, [role="button"], spl-button`)) {
     if (node.matches(LISTBOX)) {
       if (isWrappingListbox(node) || node.getAttribute('aria-disabled') === 'true' || isHidden(node)) continue;
       fields.push({
-        id: idFor(node, readonly), kind: 'listbox', ...named(node, rawLabel(node)), hints: clean(`${node.getAttribute('name') ?? ''} ${node.id}`).toLowerCase(),
+        id: idFor(node, readonly), kind: 'listbox', ...named(node, rawLabel(node)), hints: clean(`${node.getAttribute('name') ?? ''} ${node.id} ${hostHints(node)}`).toLowerCase(),
         autocomplete: '', inputType: 'listbox', el: node, options: [],
       });
       continue;
     }
-    if (node.tagName === 'BUTTON') {
+    if (isChoiceButtonEl(node)) {
       const pair = isHidden(node) ? null : yesNoButtons(node, readonly);
       if (pair) fields.push(pair);
       continue;
@@ -529,7 +584,7 @@ export function collectFields(page: ParentNode, found?: Trap[], readonly = false
         ?? node.parentElement?.querySelector<HTMLInputElement>('input[type="hidden"][id], input[type="hidden"][name]')
       : null;
     const siblingLabel = hiddenSibling?.id ? scopeOf(node).querySelector<HTMLLabelElement>(`label[for="${CSS.escape(hiddenSibling.id)}"]`) : null;
-    const hints = clean(`${input.name} ${node.id} ${hiddenSibling?.name ?? ''} ${hiddenSibling?.id ?? ''} ${node.getAttribute('autocomplete') ?? ''} ${node.getAttribute('data-testid') ?? ''} ${node.getAttribute('data-test') ?? ''} ${node.getAttribute('data-qa') ?? ''}`).toLowerCase();
+    const hints = clean(`${input.name} ${node.id} ${hiddenSibling?.name ?? ''} ${hiddenSibling?.id ?? ''} ${node.getAttribute('autocomplete') ?? ''} ${node.getAttribute('data-testid') ?? ''} ${node.getAttribute('data-test') ?? ''} ${node.getAttribute('data-qa') ?? ''} ${hostHints(node)}`).toLowerCase();
     if (type !== 'file' && isDecoy(node, hints)) {
       found?.push({ kind: 'decoy_field', text: labelFor(node).slice(0, 80) || input.name || 'a hidden box' });
       continue;
@@ -585,7 +640,10 @@ export function collectFields(page: ParentNode, found?: Trap[], readonly = false
     fields.push({
       id: idFor(group, readonly), kind: 'buttons', ...named(group, groupTitle(group) || rawLabel(group)), hints: clean(`${group.getAttribute('name') ?? ''} ${group.id}`).toLowerCase(), autocomplete: '', inputType: 'radiogroup',
       el: group,
-      options: radios.map((r) => ({ label: clean(r.getAttribute('aria-label') || r.textContent), value: clean(r.getAttribute('aria-label') || r.textContent), el: r })),
+      options: radios.map((r) => {
+        const lbl = clean(r.getAttribute('aria-label')) || slottedText(r);
+        return { label: lbl, value: lbl, el: r };
+      }),
     });
   }
   // Rich-text editors (Quill, ProseMirror, Draft.js): open questions and cover letters on newer forms.
