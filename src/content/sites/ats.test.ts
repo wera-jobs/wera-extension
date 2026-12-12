@@ -1,6 +1,7 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 import { collectFields } from '../fields';
+import { classify } from '../classify';
 import { siteFor } from './index';
 import { adp, bamboohr, breezy, icims, jazzhr, oracle, paylocity, personio, smartrecruiters, successfactors, taleo, teamtailor, ukg } from './ats';
 
@@ -43,10 +44,18 @@ describe('extra ATS site rules (#142)', () => {
       'PersonProfileFields.PhoneNumber': 'phone', 'PersonProfileFields.PhoneExtension': null,
       'PersonProfileFields.AddressCountry': 'country', 'PersonProfileFields.AddressStreet1': 'address', 'PersonProfileFields.AddressStreet2': 'address_line2',
       'PersonProfileFields.AddressCity': 'city', 'PersonProfileFields.AddressState': 'state', 'PersonProfileFields.AddressZip': 'postal_code',
-      'PersonProfileFields.EmailOptIn': null,
       // Left to their labels.
-      rcf_Ethnicity: undefined, rcf_PersonalStatement: undefined, rcf_CitizenshipCountry: undefined,
+      'PersonProfileFields.EmailOptIn': undefined, rcf_Ethnicity: undefined, rcf_PersonalStatement: undefined, rcf_CitizenshipCountry: undefined,
     });
+  });
+
+  it('an opt-in box is not the email, and a required one still reads as a consent', () => {
+    const doc = new JSDOM(`<!doctype html><body><form>
+      <label for="a">Email me about new jobs</label><input type="checkbox" id="a" name="PersonProfileFields.EmailOptIn">
+      <label for="b">I agree to the privacy policy</label><input type="checkbox" id="b" name="privacy_opt_in" required>
+    </form>`, { url: 'https://careers-acme.icims.com/jobs/1234/sre/candidate' }).window.document;
+    const got = Object.fromEntries(collectFields(doc).map((f) => [f.el.getAttribute('name'), classify(f)]));
+    expect(got).toEqual({ 'PersonProfileFields.EmailOptIn': null, privacy_opt_in: 'consent' });
   });
 
   it("every system's broad phone and street rules leave a phone's type and code and an address's second line alone", () => {
