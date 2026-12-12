@@ -1,6 +1,7 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 import { collectFields } from '../fields';
+import { classify } from '../classify';
 import { siteFor } from './index';
 import { adp, bamboohr, breezy, icims, jazzhr, oracle, paylocity, personio, smartrecruiters, successfactors, taleo, teamtailor, ukg } from './ats';
 
@@ -26,6 +27,42 @@ describe('extra ATS site rules (#142)', () => {
     });
     expect(site?.next?.(doc)?.id).toBe('iCIMS_NextButton');
     expect(site?.gate?.(doc)).toMatch(/iCIMS asks for your email/);
+  });
+
+  it("iCIMS: a phone's type, extension and country code, an address's second line and look-alike names are not the phone, street or email", () => {
+    const { fields } = readAt('https://careers-acme.icims.com/jobs/1234/sre/candidate', `
+      <select name="PersonProfileFields.PhoneType"></select><select name="PersonProfileFields.PhoneCountryCode"></select>
+      <select name="PersonProfileFields.PhoneNumbers.CountryCode"></select><select name="-1_PersonProfileFields.PhoneNumber_Country"></select>
+      <input name="PersonProfileFields.PhoneNumber"><input name="PersonProfileFields.PhoneExtension">
+      <select name="PersonProfileFields.AddressCountry"></select><input name="PersonProfileFields.AddressStreet1"><input name="PersonProfileFields.AddressStreet2">
+      <input name="PersonProfileFields.AddressCity"><select name="PersonProfileFields.AddressState"></select><input name="PersonProfileFields.AddressZip">
+      <input type="checkbox" name="PersonProfileFields.EmailOptIn">
+      <select name="rcf_Ethnicity"></select><textarea name="rcf_PersonalStatement"></textarea><select name="rcf_CitizenshipCountry"></select>`);
+    expect(fields).toEqual({
+      'PersonProfileFields.PhoneType': 'phone_type', 'PersonProfileFields.PhoneCountryCode': 'phone_code',
+      'PersonProfileFields.PhoneNumbers.CountryCode': 'phone_code', '-1_PersonProfileFields.PhoneNumber_Country': 'phone_code',
+      'PersonProfileFields.PhoneNumber': 'phone', 'PersonProfileFields.PhoneExtension': null,
+      'PersonProfileFields.AddressCountry': 'country', 'PersonProfileFields.AddressStreet1': 'address', 'PersonProfileFields.AddressStreet2': 'address_line2',
+      'PersonProfileFields.AddressCity': 'city', 'PersonProfileFields.AddressState': 'state', 'PersonProfileFields.AddressZip': 'postal_code',
+      // Left to their labels.
+      'PersonProfileFields.EmailOptIn': undefined, rcf_Ethnicity: undefined, rcf_PersonalStatement: undefined, rcf_CitizenshipCountry: undefined,
+    });
+  });
+
+  it('an opt-in box is not the email, and a required one still reads as a consent', () => {
+    const doc = new JSDOM(`<!doctype html><body><form>
+      <label for="a">Email me about new jobs</label><input type="checkbox" id="a" name="PersonProfileFields.EmailOptIn">
+      <label for="b">I agree to the privacy policy</label><input type="checkbox" id="b" name="privacy_opt_in" required>
+    </form>`, { url: 'https://careers-acme.icims.com/jobs/1234/sre/candidate' }).window.document;
+    const got = Object.fromEntries(collectFields(doc).map((f) => [f.el.getAttribute('name'), classify(f)]));
+    expect(got).toEqual({ 'PersonProfileFields.EmailOptIn': null, privacy_opt_in: 'consent' });
+  });
+
+  it("every system's broad phone and street rules leave a phone's type and code and an address's second line alone", () => {
+    // Paylocity's rules take any name with "phone" in it as the phone number.
+    const { fields } = readAt('https://recruiting.paylocity.com/Recruiting/Jobs/Apply/12', `
+      <input name="cellPhone"><select name="phoneType"></select><select name="phoneCountryCode"></select><input name="address2">`);
+    expect(fields).toMatchObject({ cellPhone: 'phone', phoneType: 'phone_type', phoneCountryCode: 'phone_code', address2: 'address_line2' });
   });
 
   it('SmartRecruiters: maps core inputs and Next button', () => {

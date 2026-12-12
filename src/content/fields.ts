@@ -201,6 +201,11 @@ function groupTitle(group: Element): string {
 
 // What an upload's button says, not what it takes.
 const UPLOAD_WORDS = /^(attach|upload|browse|(upload|choose|select|add)( a)? files?( or drop it here)?|drop .*|drag .*|click to upload.*)$/i;
+// What an upload's own text adds about the files it takes: "10MB size limit"
+// (SmartRecruiters), "(max 5 MB)", "PDF, DOCX".
+const UPLOAD_HINT = /\s*\(?\s*((max(imum)?\.?|up to|limit:?)\s*)?(file\s+)?(size:?\s*)?\d+(\.\d+)?\s*[kmg]b\b.*$|\s*\(?\s*\.?(pdf|docx?|rtf|odt|txt)\b.*$/i;
+/** Only what any upload's button says (a size or format hint aside): the field's name is elsewhere. */
+const bareUpload = (s: string) => UPLOAD_WORDS.test(s.trim().replace(UPLOAD_HINT, '').trim());
 
 // What a lone tick box says that means nothing without the question over it...
 const BARE_ANSWER = /^(yes|no|ok|okay|true)\.?$/i;
@@ -249,7 +254,7 @@ function rawLabel(el: HTMLElement, groupName?: string): string {
   const type = (el as HTMLInputElement).type;
   if (groupName) return raw;
   if (type === 'file') {
-    const bare = !raw.trim() || UPLOAD_WORDS.test(raw.trim());
+    const bare = !raw.trim() || bareUpload(raw);
     const group = bare ? el.closest('[role="group"], fieldset') : null;
     const shown = bare ? (group && groupTitle(group)) || textOver(el, raw) || raw : raw;
     return shown.replace(UPLOAD_NOISE, '').trim() || shown;
@@ -288,7 +293,7 @@ function labelText(el: HTMLElement, groupName?: string): string {
     const parentLabel = el.closest('label');
     if (parentLabel && textOf(parentLabel)) return textOf(parentLabel);
     const aria = clean(el.getAttribute('aria-label'));
-    if (aria && !NO_NAME.test(aria) && !(UPLOAD_WORDS.test(aria) && (el as HTMLInputElement).type === 'file')) return aria;
+    if (aria && !NO_NAME.test(aria) && !(bareUpload(aria) && (el as HTMLInputElement).type === 'file')) return aria;
     const host = hostOf(el);
     if (host) {
       const hostBy = labelledBy(scopeOf(host), host.getAttribute('aria-labelledby'));

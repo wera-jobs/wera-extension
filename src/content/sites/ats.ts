@@ -8,7 +8,8 @@ import type { FieldPurpose } from '../../shared/types';
 import { deepQueryAll, hostHints, type Field } from '../fields';
 import type { Site, Step } from './types';
 
-type Rule = [RegExp, FieldPurpose | null];
+// A purpose, null for "leave it empty", or undefined for "let its label decide".
+type Rule = [RegExp, FieldPurpose | null | undefined];
 
 function fieldKey(f: Field): string {
   const parts = [
@@ -24,14 +25,24 @@ function fieldKey(f: Field): string {
   return parts.filter(Boolean).join(' ').toLowerCase();
 }
 
-const PHONE_CODE_KEY = /phone[-_ ]?(country|dial|calling)?[-_ ]?code|country[-_ ]?phone[-_ ]?code|dial[-_ ]?code|calling[-_ ]?code|phone[-_ ]?prefix|phone[-_ ]?country/;
+// Names that refine a broader rule below, checked first on every system:
+// the phone's country code, type or extension ("PhoneNumbers.CountryCode",
+// "PhoneType" would otherwise be the phone number), an address's second
+// line (otherwise its first). A sign-up box ("EmailOptIn") is no email box:
+// its label decides, so a required "privacy_opt_in" still reads as a consent.
+const REFINE: Rule[] = [
+  [/phone[\w.]{0,15}?(country|dial|calling|prefix)|phone[-_.]?code|country[-_.]?phone|dial[-_.]?code|calling[-_.]?code/, 'phone_code'],
+  [/phone[-_.]?(type|kind|device)/, 'phone_type'],
+  [/phone[-_.]?(number)?[-_.]?ext(ension)?\b/, null],
+  [/(address|addr|street)[-_.]?(line)?[-_.]?2\b/, 'address_line2'],
+  [/opt[-_.]?in\b|subscribe|newsletter|job[-_.]?alert/, undefined],
+];
 
 function matchRules(rules: Rule[]): (f: Field) => FieldPurpose | null | undefined {
   return (f) => {
     const key = fieldKey(f);
     if (!key) return undefined;
-    if (PHONE_CODE_KEY.test(key)) return 'phone_code';
-    for (const [re, purpose] of rules) if (re.test(key)) return purpose;
+    for (const [re, purpose] of [...REFINE, ...rules]) if (re.test(key)) return purpose;
     return undefined;
   };
 }
@@ -60,17 +71,20 @@ export const icims: Site = {
   name: 'iCIMS',
   matches: (doc) => /(^|\.)icims\.com$/i.test(doc.location?.hostname ?? ''),
   purpose: matchRules([
-    [/personprofilefields\.firstname|rcf3048|first[_-]?name/, 'first_name'],
-    [/personprofilefields\.middlename|middle[_-]?name/, 'middle_name'],
-    [/personprofilefields\.lastname|rcf3049|last[_-]?name/, 'last_name'],
-    [/personprofilefields\.email|email/, 'email'],
-    [/personprofilefields\.phone|mobilephone|homephone|phone/, 'phone'],
-    [/personprofilefields\.addressstreet1|address1|street/, 'address'],
-    [/personprofilefields\.addressstreet2|address2/, 'address_line2'],
-    [/personprofilefields\.addresscity|city/, 'city'],
-    [/personprofilefields\.addressstate|state/, 'state'],
-    [/personprofilefields\.addresszip|postal|zip/, 'postal_code'],
-    [/personprofilefields\.addresscountry|country/, 'country'],
+    // Its profile fields by name; anything else only as a whole word, so
+    // "Ethnicity" is no city, "PersonalStatement" no state and
+    // "CitizenshipCountry" not where the applicant lives.
+    [/personprofilefields\.firstname|rcf3048|\bfirst[_-]?name\b/, 'first_name'],
+    [/personprofilefields\.middlename|\bmiddle[_-]?name\b/, 'middle_name'],
+    [/personprofilefields\.lastname|rcf3049|\blast[_-]?name\b/, 'last_name'],
+    [/personprofilefields\.email\b|\bemail\b/, 'email'],
+    [/personprofilefields\.phone(number)?\b|mobilephone|homephone|\bphone(number)?\b/, 'phone'],
+    [/personprofilefields\.addressstreet2|\baddress2\b/, 'address_line2'],
+    [/personprofilefields\.addressstreet1|\baddress1\b|\bstreet\b/, 'address'],
+    [/personprofilefields\.addresscity|\bcity\b/, 'city'],
+    [/personprofilefields\.addressstate|\bstate\b/, 'state'],
+    [/personprofilefields\.addresszip|\bpostal|\bzip\b/, 'postal_code'],
+    [/personprofilefields\.addresscountry|\bcountry\b/, 'country'],
     [/icims_resume|resume|cv_upload/, 'resume'],
     [/coverletter|cover_letter/, 'cover_letter'],
     [/linkedin/, 'linkedin'],
