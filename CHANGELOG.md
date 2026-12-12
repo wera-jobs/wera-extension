@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.4](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.26.3...wera-extension-v0.26.4) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** bump the production group with 4 updates ([#344](https://github.com/wera-jobs/wera-extension/issues/344)) ([9b9ea66](https://github.com/wera-jobs/wera-extension/commit/9b9ea663c198e8b88953ce12e60721190914d435))
+
 ## [0.26.3](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.26.2...wera-extension-v0.26.3) (2026-12-12)
 
 
