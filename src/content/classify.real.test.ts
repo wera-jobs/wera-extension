@@ -258,6 +258,23 @@ describe('uploads as real systems draw them', () => {
     expect(purposes()[0]).toEqual(['Cover letter', 'cover_letter']);
   });
 
+  it('SmartRecruiters: an upload whose own text adds a size limit still reads the heading over it', () => {
+    for (const inner of [
+      `<input type="file" aria-label="Choose a file or drop it here 10MB size limit">`,
+      `<label><input type="file"><span>Choose a file or drop it here</span><span>10MB size limit</span></label>`,
+      `<label><input type="file"><span>Upload a file (max. 5 MB, PDF or DOCX)</span></label>`,
+    ]) {
+      document.body.innerHTML = `<section><h3>Resume</h3><spl-dropzone></spl-dropzone></section>`;
+      document.querySelector('spl-dropzone')!.attachShadow({ mode: 'open' }).innerHTML = inner;
+      expect(purposes()[0]).toEqual(['Resume', 'resume']);
+    }
+    // A label that says what it takes keeps saying it.
+    document.body.innerHTML = `<label><input type="file"> Upload your PDF resume</label>`;
+    expect(purposes()[0]).toEqual(['Upload your PDF resume', 'resume']);
+    document.body.innerHTML = `<section><h3>Profile image</h3><label><input type="file"><span>Choose a file or drop it here</span><span>10MB size limit</span></label></section>`;
+    expect(purposes()[0]![1]).toBeNull();
+  });
+
   it('a dropdown named "Select" for screen readers reads the question beside it', () => {
     document.body.innerHTML = `<div><div>Do you require sponsorship now or in the future to work in the US</div><div role="combobox" aria-label="Select" tabindex="0">Select</div></div>`;
     expect(purposes()[0]).toEqual(['Do you require sponsorship now or in the future to work in the US', 'needs_sponsorship']);
