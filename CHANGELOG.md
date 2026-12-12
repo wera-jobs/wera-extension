@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.26.3](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.26.2...wera-extension-v0.26.3) (2026-12-12)
+
+
+### Bug Fixes
+
+* **autofill:** keep broad site rules off a phone's code, type and extension and an address's second line ([9a32dbb](https://github.com/wera-jobs/wera-extension/commit/9a32dbb29a7c52e953c409cd3890f8766d3b8ca7)), closes [#339](https://github.com/wera-jobs/wera-extension/issues/339)
+* **autofill:** let an opt-in box's label decide instead of skipping it ([e73931e](https://github.com/wera-jobs/wera-extension/commit/e73931eca97ddd4d515b0043fa7d8a0637dcf279))
+* **autofill:** let an opt-in box's label decide instead of skipping it ([71b7719](https://github.com/wera-jobs/wera-extension/commit/71b77198bea5a7311230a615100ab17f36ae2099))
+* **autofill:** read the heading over an upload whose text adds a size limit ([a0ddced](https://github.com/wera-jobs/wera-extension/commit/a0ddced8470ce27c68f6c12ff991b8e18710c1c1)), closes [#338](https://github.com/wera-jobs/wera-extension/issues/338)
+* **autofill:** site rules misreading a phone's country code and an address's second line ([c72c17f](https://github.com/wera-jobs/wera-extension/commit/c72c17f8ba73fdd3eb4dea256b2f9752e567b091))
+
 ## [0.26.2](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.26.1...wera-extension-v0.26.2) (2026-12-11)
 
 
