@@ -8,7 +8,8 @@ import type { FieldPurpose } from '../../shared/types';
 import { deepQueryAll, hostHints, type Field } from '../fields';
 import type { Site, Step } from './types';
 
-type Rule = [RegExp, FieldPurpose | null];
+// A purpose, null for "leave it empty", or undefined for "let its label decide".
+type Rule = [RegExp, FieldPurpose | null | undefined];
 
 function fieldKey(f: Field): string {
   const parts = [
@@ -27,13 +28,14 @@ function fieldKey(f: Field): string {
 // Names that refine a broader rule below, checked first on every system:
 // the phone's country code, type or extension ("PhoneNumbers.CountryCode",
 // "PhoneType" would otherwise be the phone number), an address's second
-// line (otherwise its first), a sign-up box ("EmailOptIn": no email box).
+// line (otherwise its first). A sign-up box ("EmailOptIn") is no email box:
+// its label decides, so a required "privacy_opt_in" still reads as a consent.
 const REFINE: Rule[] = [
   [/phone[\w.]{0,15}?(country|dial|calling|prefix)|phone[-_.]?code|country[-_.]?phone|dial[-_.]?code|calling[-_.]?code/, 'phone_code'],
   [/phone[-_.]?(type|kind|device)/, 'phone_type'],
   [/phone[-_.]?(number)?[-_.]?ext(ension)?\b/, null],
   [/(address|addr|street)[-_.]?(line)?[-_.]?2\b/, 'address_line2'],
-  [/opt[-_.]?in\b|subscribe|newsletter|job[-_.]?alert/, null],
+  [/opt[-_.]?in\b|subscribe|newsletter|job[-_.]?alert/, undefined],
 ];
 
 function matchRules(rules: Rule[]): (f: Field) => FieldPurpose | null | undefined {
