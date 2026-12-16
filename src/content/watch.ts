@@ -32,6 +32,7 @@ export function watchPage(doc: Document, notify: (e: ContentEvent) => void, dela
   let timer = 0;
   const check = () => {
     timer = 0;
+    if (isApplying()) return;
     // A single-page site moved to another page (another job, the apply step, or /thanks) without loading.
     if (doc.location.href !== href) {
       href = doc.location.href;

@@ -63,19 +63,23 @@ const NOT_FOR_AI = new Set(['referral', ...SELF_ID]);
 /** Asked of the person alone, whatever the field: how they say their name. */
 const ONLY_THEIRS = /pronounc/i;
 
+/** Open-ended phrasing on a single-line text input ("What about Baseten and this role interests you?"). */
+const OPEN_TEXT_PROMPT = /\b(why|tell us|describe|explain|what excites|what interests|what about|how would you|share (?:a|an|your|something))\b/i;
+
 /** Fields worth asking the AI about: empty, not answered by anything Wera knows, and not the user's to answer. */
 export function needsSuggestion(r: Row): boolean {
   return !r.never && !r.trap && !r.abroad && !ONLY_THEIRS.test(r.label) && r.label.trim() !== '' && r.value === '' && r.current === '' && r.entry == null && !(r.purpose && NOT_FOR_AI.has(r.purpose))
-    && (r.group === 'details' || r.group === 'other' || (r.group === 'questions' && r.kind !== 'textarea'))
+    && (r.group === 'details' || r.group === 'other' || (r.group === 'questions' && r.kind !== 'textarea' && !needsDraft(r)))
     && r.kind !== 'file' && r.kind !== 'checkbox';
 }
 
 /** A box for anything else ("Additional information"), not a question: left empty unless the form insists. */
 const CATCH_ALL = /^(additional|other|further) (information|info|comments|details|notes)\b|^anything else\b|^comments?$|^notes?$/i;
 
-/** Open questions Wera drafts an answer for: an empty text area asking something (not the cover letter). */
+/** Open questions Wera drafts an answer for: an empty textarea or single-line open-ended prompt (not the cover letter). */
 export function needsDraft(r: Row): boolean {
-  return !r.never && !r.trap && !r.ownWords && !ONLY_THEIRS.test(r.label) && r.group === 'questions' && r.kind === 'textarea' && r.purpose === 'question' && r.value === '' && r.current === ''
+  const isOpenBox = r.kind === 'textarea' || (r.kind === 'text' && OPEN_TEXT_PROMPT.test(r.label));
+  return !r.never && !r.trap && !r.ownWords && !ONLY_THEIRS.test(r.label) && r.group === 'questions' && isOpenBox && r.purpose === 'question' && r.value === '' && r.current === ''
     && r.label.trim().length >= 8 && (r.required || !CATCH_ALL.test(r.label.trim()));
 }
 

@@ -27,10 +27,14 @@ export function Badge({ className, children }: { className: string; children: Re
 /** A job's words as chips: what the user has, then what they lack. */
 function Chips({ have, lack, onAdd }: { have: string[]; lack: string[]; onAdd?: (skill: string) => Promise<void> }) {
   const [adding, setAdding] = useState('');
+  const [all, setAll] = useState(false);
+  const shownHave = all ? have : have.slice(0, 8);
+  const shownLack = all ? lack : lack.slice(0, 8);
+  const hiddenCount = Math.max(0, have.length - 8) + Math.max(0, lack.length - 8);
   return (
     <div className="flex flex-wrap gap-1">
-      {have.slice(0, 8).map((k) => <Badge key={k} className="border-good/25 bg-good/10 text-good">{k}</Badge>)}
-      {lack.slice(0, 8).map((k) => onAdd ? (
+      {shownHave.map((k) => <Badge key={k} className="border-good/25 bg-good/10 text-good">{k}</Badge>)}
+      {shownLack.map((k) => onAdd ? (
         <button key={k} type="button" disabled={!!adding} title={`I have ${k}: add it to my profile and score this job again`}
           onClick={() => {
             setAdding(k);
@@ -40,6 +44,12 @@ function Chips({ have, lack, onAdd }: { have: string[]; lack: string[]; onAdd?: 
           + {k}{adding === k ? '…' : ''}
         </button>
       ) : <Badge key={k} className="border-border bg-surface-2 text-muted">{k}</Badge>)}
+      {hiddenCount > 0 && (
+        <button type="button" onClick={() => setAll((v) => !v)}
+          className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-accent hover:underline">
+          {all ? 'Show fewer' : `+${hiddenCount} more`}
+        </button>
+      )}
     </div>
   );
 }
