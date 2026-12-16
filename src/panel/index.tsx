@@ -259,7 +259,9 @@ function mount(handle: PageHandle, first: { tabId: number; open?: boolean; fill?
       if (host.matches(':popover-open')) (host as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
       (host as HTMLElement & { showPopover: () => void }).showPopover();
     } catch {
-      // ignore if browser disallows popover in this document state
+      // Fall back cleanly to normal fixed positioning so [popover]:not(:popover-open) never hides the panel.
+      host.removeAttribute('popover');
+      host.style.cssText = '';
     }
   };
   document.documentElement.append(host);
@@ -282,7 +284,7 @@ function mount(handle: PageHandle, first: { tabId: number; open?: boolean; fill?
     if (nowDialogs > openDialogs) promoteTopLayer();
     openDialogs = nowDialogs;
   });
-  keep.observe(document, { childList: true, subtree: true });
+  keep.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
   followTheme((t) => {
     box.dataset.theme = t;
   });

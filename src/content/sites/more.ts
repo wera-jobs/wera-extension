@@ -12,7 +12,7 @@ const host = (re: RegExp) => (doc: Document) => re.test(doc.location?.hostname ?
 const signInFirst = (doc: Document): string | null => {
   const text = (doc.body?.innerText ?? doc.body?.textContent ?? '').slice(0, 4000);
   const fields = doc.querySelectorAll('input:not([type="hidden"]), select, textarea').length;
-  return fields <= 3 && /\b(sign in|log in|create (an )?account)\b.{0,80}\b(apply|application|continue)\b/i.test(text)
+  return fields <= 3 && /\b(sign in|log in|create (an )?account)\b[\s\S]{0,80}\b(apply|application|continue)\b/i.test(text)
     ? 'Sign in or create an account on this site first; Wera fills the application once it shows.' : null;
 };
 

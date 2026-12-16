@@ -94,7 +94,7 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
           <div className="flex items-center justify-between gap-2">
             <span>{a.error}</span>
             {a.signedOut ? (
-              <Button className="shrink-0 px-2 py-1" onClick={() => void chrome.runtime.sendMessage({ type: 'wera:sign-out' }).catch(() => {})}>Sign in again</Button>
+              <Button className="shrink-0 px-2 py-1" onClick={() => void chrome.runtime.sendMessage({ type: 'wera:sign-out', keepPasswords: true }).catch(() => {})}>Sign in again</Button>
             ) : (
               <Button className="shrink-0 px-2 py-1" onClick={() => void a.autofill()}>Retry</Button>
             )}

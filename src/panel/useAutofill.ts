@@ -172,6 +172,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
   const read = useCallback(async (): Promise<{ plan: PagePlan; rows: Row[] } | null> => {
     setPhase('reading');
     setError('');
+    setSignedOut(false);
     setWarnings([]);
     try {
       const serverKey = api.dashboardUrl('');
@@ -249,6 +250,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       return { plan: p, rows: next };
     } catch (e) {
       log.error('autofill', 'reading the form failed', e);
+      if (isSignedOut(e)) setSignedOut(true);
       setError(describeError(e, "Couldn't read this application"));
       setPhase('idle');
       return null;
@@ -684,6 +686,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     } catch (e) {
       if (stopped()) return;
       log.error('autofill', 'filling failed', e);
+      if (isSignedOut(e)) setSignedOut(true);
       setError(describeError(e, 'Wera stopped filling'));
       setRows((rs) => rs.map((r) => (r.status === 'filling' ? { ...r, status: undefined } : r)));
       setPhase('idle');
@@ -692,10 +695,20 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
 
   /** Stop: ends the fill under way, in the panel and in every frame of the page. Nothing that went in is undone. */
   const stop = useCallback(() => {
-    if (halt.current.on) return;
-    setPhase((p) => (p === 'reading' || p === 'filling' || p === 'thinking' ? 'stopping' : p));
-    halt.current.stop();
-    frames('stop').catch((e: unknown) => log.warn('autofill', 'telling the page to stop failed', e));
+    setPhase((p) => {
+      if (p === 'continuing') {
+        halt.current = newHalt();
+        return 'filled';
+      }
+      if (p === 'reading' || p === 'filling' || p === 'thinking') {
+        if (!halt.current.on) {
+          halt.current.stop();
+          frames('stop').catch((e: unknown) => log.warn('autofill', 'telling the page to stop failed', e));
+        }
+        return 'stopping';
+      }
+      return p;
+    });
   }, []);
 
   /** Fills one value the user approved (an AI guess, or a choice they made in the panel). */
@@ -759,10 +772,14 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       if (!row) return;
       const nextVal = value.trim();
       // If the user manually filled a "Needs you" / review field on the page, update Completion & Needs you live (#365).
-      if (row.status !== 'filled') {
+      if (row.status !== 'filled' && row.status !== 'already') {
         if (!nextVal) return;
         setRows((rs) => rs.map((r) => (r.id === id ? { ...r, status: 'filled', result: nextVal, drafted: undefined, chosen: undefined } : r)));
         return;
+      }
+      // Editing a drafted or inferred answer confirms it as the user's own, clearing it from Needs you (#386).
+      if (row.drafted || row.chosen) {
+        setRows((rs) => rs.map((r) => (r.id === id ? { ...r, result: nextVal || r.result, drafted: undefined, chosen: undefined } : r)));
       }
       const prevVal = (row.result || row.value).trim();
       if (nextVal === prevVal) return;
@@ -861,7 +878,8 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       const found = rowsFor(scanned, sources.current, payFromText(posting.description))
         .filter((r) => r.purpose === purpose && (r.kind === 'file' || (purpose === 'cover_letter' && (r.kind === 'textarea' || r.kind === 'text'))));
       return found;
-    } catch {
+    } catch (e) {
+      if (isSignedOut(e)) throw e;
       return [];
     }
   }, [api, posting.company, posting.description, posting.location]);
@@ -869,6 +887,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
   /** Inserts ONLY the cover letter into the page's cover letter upload/textarea without running full Autofill (#362). */
   const insertLetter = useCallback(async (): Promise<boolean> => {
     setError('');
+    setSignedOut(false);
     const body = files.current.letter;
     if (!body) {
       setError('Write a cover letter first, then insert it.');
@@ -888,6 +907,8 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       if (ok) {
         const isFile = target.some((r) => r.kind === 'file');
         setNotice(isFile ? 'Attached your cover letter PDF.' : 'Inserted your cover letter into the form.');
+      } else {
+        setError(res.find((x) => x.note)?.note ?? "Couldn't insert the cover letter into this form.");
       }
       return ok;
     } catch (e) {
@@ -900,6 +921,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
   /** Inserts ONLY the selected/main resume into the page's resume upload without running full Autofill (#363). */
   const insertResume = useCallback(async (): Promise<boolean> => {
     setError('');
+    setSignedOut(false);
     try {
       let file = files.current.resume;
       if (!file) {
@@ -923,6 +945,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       const res = await fill(target);
       const ok = res.some((x) => x.status === 'filled' || x.status === 'already');
       if (ok) setNotice(`Attached ${file.name}.`);
+      else setError(res.find((x) => x.note)?.note ?? "Couldn't attach the resume to this form.");
       return ok;
     } catch (e) {
       if (isSignedOut(e)) setSignedOut(true);
@@ -934,6 +957,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
   /** Writes the cover letter (for a form that asks for one) and fills it. */
   const writeLetter = useCallback(async (steer?: LetterSteer): Promise<boolean> => {
     setError('');
+    setSignedOut(false);
     const forJob = await ensureJob();
     if (forJob == null) {
       setError("Wera couldn't tell which job this is, so it can't write the letter. Save the job from its posting first.");
@@ -951,7 +975,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
         const rows = spots.map((r): Row => ({ ...r, value: LETTER, source: 'ai', note: 'Wera wrote this letter for this job: read it', checked: true, drafted: true }));
         merge(rows);
         await fill(rows);
-      } else {
+      } else if (!latest.current.length) {
         await insertLetter();
       }
       return true;
