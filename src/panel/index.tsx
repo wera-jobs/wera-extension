@@ -248,15 +248,39 @@ function mount(handle: PageHandle, first: { tabId: number; open?: boolean; fill?
   const box = document.createElement('div');
   box.className = 'wera-root';
   shadow.append(style, box);
+  // Put <wera-panel> in the browser top layer so native <dialog open> modals (Oracle Cloud HCM) never intercept clicks.
+  const promoteTopLayer = () => {
+    if (typeof (host as HTMLElement & { showPopover?: () => void }).showPopover !== 'function') return;
+    try {
+      if (host.getAttribute('popover') !== 'manual') {
+        host.setAttribute('popover', 'manual');
+        host.style.cssText = 'position:fixed;inset:0;width:0;height:0;overflow:visible;border:0;padding:0;margin:0;background:transparent;';
+      }
+      if (host.matches(':popover-open')) (host as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
+      (host as HTMLElement & { showPopover: () => void }).showPopover();
+    } catch {
+      // ignore if browser disallows popover in this document state
+    }
+  };
   document.documentElement.append(host);
+  promoteTopLayer();
   // Some sites (Greenhouse job boards) rebuild the whole document once loaded: put the panel back.
+  // Also re-promote above any native <dialog open> modal that opens after mount (Oracle Cloud HCM).
+  let openDialogs = document.querySelectorAll('dialog[open]').length;
   const keep = new MutationObserver(() => {
     if (!extensionAlive()) {
       keep.disconnect();
       host.remove();
       return;
     }
-    if (!host.isConnected && document.documentElement) document.documentElement.append(host);
+    if (!host.isConnected && document.documentElement) {
+      document.documentElement.append(host);
+      promoteTopLayer();
+      return;
+    }
+    const nowDialogs = document.querySelectorAll('dialog[open]').length;
+    if (nowDialogs > openDialogs) promoteTopLayer();
+    openDialogs = nowDialogs;
   });
   keep.observe(document, { childList: true, subtree: true });
   followTheme((t) => {

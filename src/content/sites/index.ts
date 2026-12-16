@@ -30,6 +30,7 @@ function remoteSite(doc: Document): Site | null {
   return {
     ...base,
     name: r.name,
+    baseName: base?.baseName ?? base?.name,
     matches: () => true,
     purpose: (f) => {
       const key = `${f.el.getAttribute('name') ?? ''} ${f.el.id} ${f.el.getAttribute('data-automation-id') ?? ''} ${f.el.getAttribute('data-testid') ?? ''} ${f.label}`;

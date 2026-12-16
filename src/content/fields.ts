@@ -149,7 +149,7 @@ function textOf(el: Element | null, groupName?: string): string {
 /** Hidden by the page (not just off-screen). File inputs are often hidden behind a drop zone, so callers skip this check for them. */
 export function isHidden(el: Element): boolean {
   for (let n: Element | null = el; n; n = n.parentElement ?? (n.parentNode instanceof ShadowRoot ? n.parentNode.host : null)) {
-    if ((n as HTMLElement).hidden || n.getAttribute('aria-hidden') === 'true') return true;
+    if ((n as HTMLElement).hidden || n.getAttribute('aria-hidden') === 'true' || (n.tagName === 'DIALOG' && !n.hasAttribute('open'))) return true;
     const style = n.ownerDocument.defaultView?.getComputedStyle(n);
     if (style && (style.display === 'none' || style.visibility === 'hidden')) return true;
   }
@@ -438,14 +438,15 @@ function yesNoButtons(button: HTMLElement, readonly = false): Field | null {
   if (words.some((w) => !w || w.length > 50 || ACTION_BUTTON.test(w))) return null;
   const yesNo = buttons.length >= 2 && buttons.length <= 4 && words.some((w) => /^yes$/i.test(w)) && words.some((w) => /^no$/i.test(w)) && words.every((w) => YES_NO_SET.test(w));
   const knownSet = buttons.length >= 2 && buttons.length <= 6 && words.every((w) => KNOWN_CHOICE_SET.test(w));
-  const looksLikeChoices = box.getAttribute('role') === 'group' || CHOICE_GROUP.test(`${typeof box.className === 'string' ? box.className : ''} ${box.getAttribute('data-testid') ?? ''} ${box.getAttribute('data-test') ?? ''}`)
-    || buttons.some((b) => b.hasAttribute('aria-pressed') || b.hasAttribute('data-state') || b.hasAttribute('data-selected'));
+  const role = box.getAttribute('role') ?? '';
+  const looksLikeChoices = role === 'group' || role === 'radiogroup' || CHOICE_GROUP.test(`${typeof box.className === 'string' ? box.className : ''} ${box.getAttribute('data-testid') ?? ''} ${box.getAttribute('data-test') ?? ''}`)
+    || buttons.some((b) => b.hasAttribute('aria-pressed') || b.hasAttribute('aria-checked') || b.hasAttribute('aria-selected') || b.hasAttribute('data-state') || b.hasAttribute('data-selected'));
   if (!yesNo && !knownSet && !looksLikeChoices) return null;
   // A cookie or consent banner's buttons are no question of the application.
   if (box.closest('[id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [id*="onetrust" i], [class*="onetrust" i], [aria-label*="cookie" i], [id*="gdpr" i], [class*="gdpr" i]')
     || /\bcookies?\b/i.test(textOf(box.parentElement ?? box).slice(0, 300))) return null;
   const parent2 = box;
-  let raw = box.getAttribute('aria-label') ?? '';
+  let raw = box.getAttribute('aria-label') ?? groupTitle(box);
   for (let n: Element | null = parentOf(parent2), i = 0; n && i < 5 && !raw; n = parentOf(n), i++) raw = textOf(n).slice(0, 300);
   if (!raw) return null;
   return {
@@ -545,7 +546,12 @@ const TYPED = 'input:not([type]), input[type="text"], input[type="email"], input
  */
 function dialogWithForm(root: ParentNode): HTMLElement | null {
   const dialogs = deepQueryAll<HTMLElement>(root, 'dialog[open], [role="dialog"], [aria-modal="true"]').filter((d) => !isHidden(d));
-  return dialogs.reverse().find((d) => [...d.querySelectorAll<HTMLElement>(TYPED)].filter((c) => (c as HTMLInputElement).type === 'file' || !isHidden(c)).length >= 2) ?? null;
+  return dialogs.reverse().find((d) => {
+    const visible = deepQueryAll<HTMLElement>(d, TYPED).filter((c) => (c as HTMLInputElement).type === 'file' || !isHidden(c));
+    if (visible.length >= 2) return true;
+    // 1-input email gate modals (Oracle Cloud HCM, iCIMS): email input + submit/next button.
+    return visible.length === 1 && (visible[0] as HTMLInputElement).type === 'email' && !!deepQueryAll<HTMLElement>(d, 'button, input[type="submit"]').find((b) => !isHidden(b));
+  }) ?? null;
 }
 
 /**
@@ -581,7 +587,8 @@ export function collectFields(page: ParentNode, found?: Trap[], readonly = false
       || (node.getAttribute('aria-haspopup') === 'listbox' && !!node.getAttribute('aria-controls'))
     );
     if (type === 'search' && !isSearchCombobox) continue;
-    if (input.disabled || input.readOnly) continue;
+    const isReadonlyCombobox = input.readOnly && (node.getAttribute('role') === 'combobox' || node.getAttribute('aria-haspopup') === 'listbox');
+    if (input.disabled || (input.readOnly && !isReadonlyCombobox)) continue;
     if (type !== 'file' && isHidden(node)) continue;
     // Greenhouse search-suggestions pickers pair a visible search input with a hidden sibling carrying the real id/name/required/label[for].
     const hiddenSibling = isSearchCombobox
@@ -595,14 +602,16 @@ export function collectFields(page: ParentNode, found?: Trap[], readonly = false
       continue;
     }
 
-    if ((type === 'radio' || type === 'checkbox') && input.name) {
-      const key = `${type}:${input.name}`;
-      const sameName = scopeOf(node).querySelectorAll(`input[type="${type}"][name="${CSS.escape(input.name)}"]`).length;
+    if (type === 'radio' || (type === 'checkbox' && input.name)) {
+      const groupEl = !input.name ? node.closest('fieldset, [role="radiogroup"], [role="group"]') : null;
+      const groupName = input.name || (groupEl ? idFor(groupEl, readonly) : '');
+      const key = `${type}:${groupName || idFor(node, readonly)}`;
+      const sameName = input.name ? scopeOf(node).querySelectorAll(`input[type="${type}"][name="${CSS.escape(input.name)}"]`).length : (groupEl ? groupEl.querySelectorAll('input[type="radio"]').length : 1);
       if (type === 'radio' || sameName > 1) {
         let g = groups.get(key);
         if (!g) {
           g = {
-            id: idFor(node, readonly), kind: type === 'radio' ? 'radio' : 'checkboxes', ...named(node, rawLabel(node, input.name)), hints, autocomplete: '',
+            id: idFor(node, readonly), kind: type === 'radio' ? 'radio' : 'checkboxes', ...named(node, rawLabel(node, input.name || undefined)), hints, autocomplete: '',
             inputType: type, el: node, options: [],
           };
           groups.set(key, g);
@@ -618,6 +627,7 @@ export function collectFields(page: ParentNode, found?: Trap[], readonly = false
       : node.tagName === 'TEXTAREA' ? 'textarea'
       : type === 'file' ? 'file'
       : type === 'checkbox' ? 'checkbox'
+      : isReadonlyCombobox ? 'listbox'
       : node.getAttribute('role') === 'combobox' || node.getAttribute('aria-autocomplete') === 'list' || isSearchCombobox || isWorkdayPrompt(node) ? 'combobox'
       : 'text';
     const raw = (siblingLabel ? clean(siblingLabel.textContent) : '') || rawLabel(node);
@@ -646,7 +656,12 @@ export function collectFields(page: ParentNode, found?: Trap[], readonly = false
       id: idFor(group, readonly), kind: 'buttons', ...named(group, groupTitle(group) || rawLabel(group)), hints: clean(`${group.getAttribute('name') ?? ''} ${group.id}`).toLowerCase(), autocomplete: '', inputType: 'radiogroup',
       el: group,
       options: radios.map((r) => {
-        const lbl = clean(r.getAttribute('aria-label')) || slottedText(r);
+        const labelled = r.getAttribute('aria-labelledby');
+        const byAria = labelled ? clean(labelled.split(/\s+/).map((id) => scopeOf(r).getElementById(id)?.textContent ?? '').join(' ')) : '';
+        const byFor = r.id ? clean(scopeOf(r).querySelector(`label[for="${CSS.escape(r.id)}"]`)?.textContent) : '';
+        const byWrap = clean(r.closest('label')?.textContent);
+        const nextLbl = r.nextElementSibling?.tagName === 'LABEL' ? clean(r.nextElementSibling.textContent) : '';
+        const lbl = clean(r.getAttribute('aria-label')) || byAria || byFor || slottedText(r) || byWrap || nextLbl;
         return { label: lbl, value: lbl, el: r };
       }),
     });

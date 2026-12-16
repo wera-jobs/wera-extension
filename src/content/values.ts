@@ -9,7 +9,7 @@ import { yearsWorked } from '../shared/years';
 import { ENTRY_PURPOSES } from './entries';
 import { countryName, parsePhone } from './phone';
 import { veteranStatus } from '../shared/selfId';
-import { norm, stateName, US_NAMES, US_STATES } from './places';
+import { CA_PROVINCES, norm, stateName, US_NAMES, US_STATES } from './places';
 
 export { alternatives, firstChoice, OR } from '../shared/markers';
 
@@ -47,7 +47,10 @@ export function valueFor(p: FieldPurpose, a: Applicant | Profile, ctx: ValueCont
       const parsed = parsePhone(a.phone, a.country ?? '');
       if (parsed) {
         const name = countryName(parsed.region) || a.country || 'United States';
-        return [...new Set([name, `+${parsed.calling}`].filter(Boolean))].join(OR);
+        // Keep country name paired with calling code so non-US +1 (e.g. Canada +1) never falls back to US.
+        return parsed.region && parsed.region !== 'US' && parsed.calling === '1'
+          ? `${name} +${parsed.calling}`
+          : [...new Set([name, `+${parsed.calling}`].filter(Boolean))].join(OR);
       }
       return a.country || 'United States';
     }
@@ -136,9 +139,10 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
 function stateAbbr(value: string): string {
   const t = value.trim();
-  if (t.length === 2 && US_STATES[t.toUpperCase()]) return t.toUpperCase();
+  const up = t.toUpperCase();
+  if (t.length === 2 && (US_STATES[up] || CA_PROVINCES[up])) return up;
   const n = norm(t);
-  for (const [abbr, name] of Object.entries(US_STATES)) {
+  for (const [abbr, name] of [...Object.entries(US_STATES), ...Object.entries(CA_PROVINCES)]) {
     if (norm(name) === n) return abbr;
   }
   return t;
@@ -153,8 +157,16 @@ export function formatFor(el: HTMLInputElement | HTMLTextAreaElement, value: str
   const type = el instanceof HTMLInputElement ? el.type : 'textarea';
   const inputMode = (el.getAttribute('inputmode') ?? '').toLowerCase();
   const numericOnly = type === 'number' || inputMode === 'numeric' || inputMode === 'decimal' || (el instanceof HTMLInputElement && /^\[0-9\]\*$/.test(el.getAttribute('pattern') ?? ''));
-  // A job's or school's dates were shaped for this box when planned, except numeric GPA boxes.
-  if (purpose && ENTRY_PURPOSES.has(purpose) && !(purpose === 'edu_gpa' && numericOnly)) return value;
+  // A job's or school's dates were shaped for this box when planned, except GPA boxes that need a plain decimal.
+  const plainGpa = (purpose === 'edu_gpa' || purpose === 'gpa') && (numericOnly || (el instanceof HTMLInputElement && el.maxLength > 0 && el.maxLength <= 5));
+  if (purpose && ENTRY_PURPOSES.has(purpose) && !plainGpa) return value;
+  if (plainGpa && /\//.test(value)) {
+    const first = value.split('/')[0]?.trim();
+    if (first && /^\d+(?:\.\d+)?$/.test(first)) return first;
+  }
+  if (purpose === 'postal_code' && /^\d{5}-\d{4}$/.test(value.trim()) && (type === 'number' || (el instanceof HTMLInputElement && el.maxLength === 5))) {
+    return value.trim().slice(0, 5);
+  }
   if (type === 'date' || type === 'month') {
     const d = parseDate(value);
     if (!d) return null;

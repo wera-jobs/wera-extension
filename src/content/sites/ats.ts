@@ -5,7 +5,7 @@
 // and Breezy. Each maps the system's own field names/ids, Next button,
 // and pre-form gates where they differ from generic reading.
 import type { FieldPurpose } from '../../shared/types';
-import { deepQueryAll, hostHints, type Field } from '../fields';
+import { deepQueryAll, hostHints, isHidden, type Field } from '../fields';
 import type { Site, Step } from './types';
 
 // A purpose, null for "leave it empty", or undefined for "let its label decide".
@@ -31,7 +31,7 @@ function fieldKey(f: Field): string {
 // line (otherwise its first). A sign-up box ("EmailOptIn") is no email box:
 // its label decides, so a required "privacy_opt_in" still reads as a consent.
 const REFINE: Rule[] = [
-  [/phone[\w.]{0,15}?(country|dial|calling|prefix)|phone[-_.]?code|country[-_.]?phone|dial[-_.]?code|calling[-_.]?code/, 'phone_code'],
+  [/phone[\w.-]{0,15}?(country|dial|calling|prefix)|phone[-_.]?code|country[-_.]?phone|dial[-_.]?code|calling[-_.]?code/, 'phone_code'],
   [/phone[-_.]?(type|kind|device)/, 'phone_type'],
   [/phone[-_.]?(number)?[-_.]?ext(ension)?\b/, null],
   [/(address|addr|street)[-_.]?(line)?[-_.]?2\b/, 'address_line2'],
@@ -49,8 +49,8 @@ function matchRules(rules: Rule[]): (f: Field) => FieldPurpose | null | undefine
 
 function firstVisible(doc: Document, selectors: string[]): HTMLElement | null {
   for (const sel of selectors) {
-    const el = deepQueryAll<HTMLElement>(doc, sel)[0] ?? null;
-    if (el && !(el as HTMLButtonElement).disabled) return el;
+    const el = deepQueryAll<HTMLElement>(doc, sel).find((node) => !(node as HTMLButtonElement).disabled && !isHidden(node)) ?? null;
+    if (el) return el;
   }
   return null;
 }
@@ -77,8 +77,8 @@ export const icims: Site = {
     [/personprofilefields\.firstname|rcf3048|\bfirst[_-]?name\b/, 'first_name'],
     [/personprofilefields\.middlename|\bmiddle[_-]?name\b/, 'middle_name'],
     [/personprofilefields\.lastname|rcf3049|\blast[_-]?name\b/, 'last_name'],
-    [/personprofilefields\.email\b|\bemail\b/, 'email'],
-    [/personprofilefields\.phone(number)?\b|mobilephone|homephone|\bphone(number)?\b/, 'phone'],
+    [/personprofilefields\.email(?=$|[^a-z])|\bemail\b/, 'email'],
+    [/personprofilefields\.phone(number)?(?=$|[^a-z])|mobilephone|homephone|\bphone(number)?\b/, 'phone'],
     [/personprofilefields\.addressstreet2|\baddress2\b/, 'address_line2'],
     [/personprofilefields\.addressstreet1|\baddress1\b|\bstreet\b/, 'address'],
     [/personprofilefields\.addresscity|\bcity\b/, 'city'],
@@ -102,7 +102,7 @@ export const icims: Site = {
 
 export const smartrecruiters: Site = {
   name: 'SmartRecruiters',
-  matches: (doc) => /^jobs\.smartrecruiters\.com$/i.test(doc.location?.hostname ?? ''),
+  matches: (doc) => /^(jobs|careers)\.smartrecruiters\.com$/i.test(doc.location?.hostname ?? ''),
   purpose: matchRules([
     [/\bfirstname\b|first-name/, 'first_name'],
     [/\blastname\b|last-name/, 'last_name'],
@@ -180,7 +180,7 @@ export const oracle: Site = {
     [/address[-_]?line[-_]?2/, 'address_line2'],
     [/address[-_]?line[-_]?1|\baddress\b/, 'address'],
     [/\bcity\b/, 'city'],
-    [/\bstate\b|province|region/, 'state'],
+    [/\bstate\b|\bprovince\b|(?!oj-region)\bregion\b/, 'state'],
     [/postal[-_]?code|zip[-_]?code/, 'postal_code'],
     [/\bcountry\b/, 'country'],
     [/resume|cv/, 'resume'],
@@ -244,7 +244,7 @@ export const paylocity: Site = {
 
 export const adp: Site = {
   name: 'ADP',
-  matches: (doc) => /^(workforcenow|recruiting|myjobs)\.adp\.com$/i.test(doc.location?.hostname ?? ''),
+  matches: (doc) => /^(workforcenow|recruiting2?|myjobs)\.adp\.com$/i.test(doc.location?.hostname ?? ''),
   purpose: matchRules([
     [/firstname|first_name/, 'first_name'],
     [/middlename|middle_name/, 'middle_name'],

@@ -43,10 +43,10 @@ function readPage(): PageInfo {
     draft: liDraft ?? readJobPosting(shown, url),
     traps: uniqueTraps([...traps, ...scrub(hidden.join('\n')).traps, ...postingTraps(shown)]),
     // This frame's own form or pre-form gate (account, consent, location): a careers page around an embedded one leaves it to that frame.
-    hasForm: ownApplicationForm(document) || hasPreFormGate(document),
-    submitted: looksSubmitted(bodyText(document)),
+    hasForm: ownApplicationForm(shown) || hasPreFormGate(shown),
+    submitted: looksSubmitted(bodyText(shown)),
     frameOrigins: formFrameOrigins(document),
-    jobLike: !!liDraft || pageKind(document) !== null,
+    jobLike: !!liDraft || pageKind(shown) !== null,
     apply: findApply(shown)?.textContent?.trim().slice(0, 40) || undefined,
     applyUrl: applyLink(findApply(shown)),
     docId: window.__weraDocId,
@@ -92,14 +92,15 @@ export function listen() {
         reply(readPage());
         return false;
       case 'wera:scan': {
-        const plan = planForm(document, msg.req.profile, msg.req);
+        const shown = pageDocument(document);
+        const plan = planForm(shown, msg.req.profile, msg.req);
         log.info('scan', `${plan.fields.length} fields on ${location.host}${plan.site ? ` (${plan.site})` : ''}`, plan.fields.map((f) => `${f.label.slice(0, 60)} → ${f.purpose ?? '?'}${f.value ? ' ✓' : ''}${f.note ? ` (${f.note})` : ''}`));
         reply(plan);
         return false;
       }
       case 'wera:apply':
         // Each field is reported as it lands, so the panel ticks it off live.
-        applyItems(document, msg.req.items, {
+        applyItems(pageDocument(document), msg.req.items, {
           ...msg.req,
           onProgress: (result) => void sendSafe({ type: 'wera:fill-progress', result }),
         }).then(reply, (e: unknown) => {
@@ -108,7 +109,9 @@ export function listen() {
         });
         return true; // async reply
       case 'wera:options': {
-        const fields = msg.ids.map((id) => collectFields(document).find((f) => f.id === id)).filter((f) => f != null);
+        const all = collectFields(pageDocument(document));
+        const byId = new Map(all.map((f) => [f.id, f]));
+        const fields = msg.ids.map((id) => byId.get(id)).filter((f) => f != null);
         // In line with this frame's fills: reading a list opens and closes it (#268).
         inFillQueue(() => peekOptions(fields)).then(reply, () => reply({}));
         return true; // async reply
@@ -117,13 +120,13 @@ export function listen() {
         reply({ url: location.href, entries: log.entries() });
         return false;
       case 'wera:add-entries':
-        addEntries(document, msg.section, msg.count).then((added) => reply({ added }), () => reply({ added: 0 }));
+        addEntries(pageDocument(document), msg.section, msg.count).then((added) => reply({ added }), () => reply({ added: 0 }));
         return true; // async reply
       case 'wera:snapshot':
-        reply(snapshot(document));
+        reply(snapshot(pageDocument(document)));
         return false;
       case 'wera:next':
-        reply(pressNext(document));
+        reply(pressNext(pageDocument(document)));
         return false;
       case 'wera:press-apply': {
         const shown = pageDocument(document);
@@ -136,10 +139,10 @@ export function listen() {
         return false;
       }
       case 'wera:highlight':
-        reply({ ok: highlight(document, msg.id) });
+        reply({ ok: highlight(pageDocument(document), msg.id) });
         return false;
       case 'wera:revert':
-        revert(document, msg.ids).then(reply, () => reply([]));
+        revert(pageDocument(document), msg.ids).then(reply, () => reply([]));
         return true; // async reply
       case 'wera:account-probe':
         reply(accountPage(document));

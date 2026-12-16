@@ -6,7 +6,7 @@
 // application, a guessed "yes" is a false claim).
 import type { Applicant, Profile } from '../shared/types';
 import { yearsAsked, yearsWorked } from '../shared/years';
-import { degreeLevel } from './match';
+import { degreeLevel, expandMajor } from './match';
 import { norm, US_NAMES } from './places';
 
 export { yearsAsked, yearsWorked } from '../shared/years';
@@ -24,33 +24,7 @@ const GENERAL = /^(?:do|does) you have (?:a )?(?:minimum of |at least |more than
 const city = (s: string) => norm(s.split(',')[0] ?? '');
 
 const LEVEL_RANK: Record<string, number> = { high_school: 1, associate: 2, bachelor: 3, master: 4, doctorate: 5 };
-
-const FIELD_ALIASES: [string, string[]][] = [
-  ['computer science', ['cs', 'comp sci', 'computing', 'computer sciences']],
-  ['computer engineering', ['ce', 'comp eng']],
-  ['software engineering', ['swe', 'software development']],
-  ['electrical engineering', ['ee']],
-  ['mechanical engineering', ['me']],
-  ['data science', ['ds', 'data analytics']],
-  ['machine learning', ['ml']],
-  ['artificial intelligence', ['ai']],
-  ['information technology', ['it', 'information systems', 'mis']],
-  ['business administration', ['mba', 'bba', 'business']],
-  ['mathematics', ['math', 'applied mathematics', 'applied math']],
-];
-
-function expandField(raw: string): string[] {
-  const n = norm(raw);
-  if (!n) return [];
-  const out = new Set([n]);
-  for (const [canon, alts] of FIELD_ALIASES) {
-    if (n === canon || alts.includes(n) || n.includes(canon)) {
-      out.add(canon);
-      for (const a of alts) out.add(a);
-    }
-  }
-  return [...out];
-}
+const expandField = expandMajor;
 
 function educationAnswer(q: string, a: Applicant | Profile): Derived | null {
   if (!/^(?:is|are|do|does|did|have|has)\b/i.test(q)) return null;
