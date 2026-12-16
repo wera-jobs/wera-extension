@@ -183,7 +183,7 @@ export function JobHeader({ api, page, kind }: { api: WeraApi | null; page: Pane
         )}
         {job && api ? <StatusPicker api={api} page={page} /> : status && <span className={clsx('rounded-md px-1.5 py-0.5 text-[11px] leading-4 font-medium', statusCls)}>{status}</span>}
         {job?.early && <Chip tone="plain" title="Posted in the last three days">Early</Chip>}
-        {job && api && job.company_id != null && <FollowButton api={api} page={page} />}
+        {job && api && job.company_id != null && <FollowButton key={job.company_id} api={api} page={page} />}
         {job && api && (
           <a href={api.dashboardUrl(`/jobs/${job.id}`)} target="_blank" rel="noreferrer"
             className="ml-auto inline-flex items-center gap-0.5 text-[11px] font-medium text-accent hover:underline">

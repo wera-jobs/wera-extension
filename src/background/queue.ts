@@ -78,8 +78,10 @@ async function pass(): Promise<void> {
 
 /** A queued tab the person closed: its application is out of the queue's hands. */
 export function queueTabClosed(tabId: number): Promise<void> {
-  return mutate((items) => items.map((i) => (i.tabId === tabId ? { ...i, tabId: undefined, status: i.status === 'filling' ? 'failed' : i.status, at: Date.now() } : i)))
-    .then(() => pumpQueue());
+  return mutate((items) => {
+    if (!items.some((i) => i.tabId === tabId)) return items;
+    return items.map((i) => (i.tabId === tabId ? { ...i, tabId: undefined, status: i.status === 'filling' ? 'failed' : i.status, at: Date.now() } : i));
+  }).then(() => pumpQueue());
 }
 
 /**
@@ -102,13 +104,18 @@ export function queueBrowserRestarted(): Promise<void> {
 
 /** The queued application moved to a tab its page opened (Apply opens a new tab). */
 export function passQueueTab(fromTabId: number, toTabId: number): Promise<void> {
-  return mutate((items) => items.map((i) => (i.tabId === fromTabId && i.status === 'filling' ? { ...i, tabId: toTabId, at: Date.now() } : i))).then(() => undefined);
+  return mutate((items) => {
+    if (!items.some((i) => i.tabId === fromTabId && i.status === 'filling')) return items;
+    return items.map((i) => (i.tabId === fromTabId && i.status === 'filling' ? { ...i, tabId: toTabId, at: Date.now() } : i));
+  }).then(() => undefined);
 }
 
 /** The site confirmed the application in this tab (from background/jobs, whether or not a panel is up: #264). */
 export function queueSubmitted(tabId: number): Promise<void> {
-  return mutate((items) => items.map((i) => (i.tabId === tabId && i.status !== 'submitted' ? { ...i, status: 'submitted', at: Date.now() } : i)))
-    .then(() => pumpQueue());
+  return mutate((items) => {
+    if (!items.some((i) => i.tabId === tabId && i.status !== 'submitted')) return items;
+    return items.map((i) => (i.tabId === tabId && i.status !== 'submitted' ? { ...i, status: 'submitted', at: Date.now() } : i));
+  }).then(() => pumpQueue());
 }
 
 /** A panel's or page's request; tabId is the sender's tab, so a page only reports on its own application. */
@@ -127,7 +134,7 @@ export async function handleQueueOp(op: QueueOp, tabId: number | null): Promise<
       void pumpQueue();
       return true;
     case 'retry':
-      await mutate((items) => items.map((i) => (i.id === op.id && i.status === 'failed' ? { ...i, status: 'waiting', tabId: undefined, at: Date.now() } : i)));
+      await mutate((items) => items.map((i) => (i.id === op.id && (i.status === 'failed' || ((i.status === 'ready' || i.status === 'needs') && i.tabId == null)) ? { ...i, status: 'waiting', tabId: undefined, at: Date.now() } : i)));
       void pumpQueue();
       return true;
     case 'clear-done':

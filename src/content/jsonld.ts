@@ -9,7 +9,15 @@ function asArray<T>(v: T | T[] | undefined | null): T[] {
 }
 
 function str(v: unknown): string {
-  if (typeof v === 'string') return v.trim();
+  if (typeof v === 'string') {
+    return v
+      .replace(/&nbsp;|\u00a0/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
   if (typeof v === 'number') return String(v);
   return '';
 }

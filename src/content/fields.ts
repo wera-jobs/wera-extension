@@ -364,7 +364,7 @@ export function slottedText(node: HTMLElement): string {
 
 /** The value a custom dropdown shows, or '' while it shows its placeholder. */
 export function listboxValue(el: HTMLElement): string {
-  const t = slottedText(el);
+  const t = el instanceof HTMLInputElement ? clean(el.value) : slottedText(el);
   return t && !PLACEHOLDER.test(t) ? t : '';
 }
 
@@ -563,6 +563,8 @@ export function collectFields(page: ParentNode, found?: Trap[], readonly = false
   const root = dialogWithForm(page) ?? page;
   const fields: Field[] = [];
   const groups = new Map<string, Field>();
+  const unnamedIds = new Map<Element, number>();
+  let unnamedSeq = 0;
   for (const node of deepQueryAll<HTMLElement>(root, `${FIELDS}, button, [role="button"], spl-button`)) {
     if (node.matches(LISTBOX)) {
       if (isWrappingListbox(node) || node.getAttribute('aria-disabled') === 'true' || isHidden(node)) continue;
@@ -604,14 +606,20 @@ export function collectFields(page: ParentNode, found?: Trap[], readonly = false
 
     if (type === 'radio' || (type === 'checkbox' && input.name)) {
       const groupEl = !input.name ? node.closest('fieldset, [role="radiogroup"], [role="group"]') : null;
-      const groupName = input.name || (groupEl ? idFor(groupEl, readonly) : '');
-      const key = `${type}:${groupName || idFor(node, readonly)}`;
+      const localKey = (el: Element) => {
+        let n = unnamedIds.get(el);
+        if (n == null) unnamedIds.set(el, (n = ++unnamedSeq));
+        return `u${n}`;
+      };
+      const groupName = input.name || (groupEl ? (idFor(groupEl, readonly) || localKey(groupEl)) : localKey(node));
+      const key = `${type}:${groupName}`;
       const sameName = input.name ? scopeOf(node).querySelectorAll(`input[type="${type}"][name="${CSS.escape(input.name)}"]`).length : (groupEl ? groupEl.querySelectorAll('input[type="radio"]').length : 1);
       if (type === 'radio' || sameName > 1) {
         let g = groups.get(key);
         if (!g) {
+          const groupRaw = !input.name && groupEl ? (groupTitle(groupEl) || (groupEl instanceof HTMLElement ? rawLabel(groupEl) : '')) : rawLabel(node, input.name || undefined);
           g = {
-            id: idFor(node, readonly), kind: type === 'radio' ? 'radio' : 'checkboxes', ...named(node, rawLabel(node, input.name || undefined)), hints, autocomplete: '',
+            id: idFor(node, readonly), kind: type === 'radio' ? 'radio' : 'checkboxes', ...named(node, groupRaw), hints, autocomplete: '',
             inputType: type, el: node, options: [],
           };
           groups.set(key, g);

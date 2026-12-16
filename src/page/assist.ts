@@ -63,7 +63,7 @@ const CSS = `${BASE}
 .qf-row:hover { border-color: color-mix(in oklab, var(--accent) 50%, transparent); background: var(--surface-2); }
 .qf-row.best { border-color: color-mix(in oklab, var(--accent) 55%, transparent); background: color-mix(in oklab, var(--accent) 10%, var(--bg)); }
 .qf-row.active { outline: 2px solid var(--accent); outline-offset: -1px; }
-.qf-k { color: var(--muted); font-size: 11px; shrink: 0; }
+.qf-k { color: var(--muted); font-size: 11px; flex-shrink: 0; }
 .qf-v { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .pop { animation: none; } .spin { animation: none; } }`;
 
@@ -176,7 +176,8 @@ export function rankItems<T extends { label: string; value: string }>(items: T[]
 export function insertAtCursor(el: HTMLElement, text: string): boolean {
   if (isRichText(el)) {
     el.focus();
-    return el.ownerDocument.execCommand?.('insertText', false, text) ?? insertText(el, text);
+    const ok = el.ownerDocument.execCommand?.('insertText', false, text);
+    return ok ? true : insertText(el, text);
   }
   if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return false;
   const v = el.value;
@@ -264,23 +265,27 @@ export function startAssist(doc: Document): () => void {
     return ui;
   };
 
-  /** Where the mark sits: inside the field's bottom-right corner (or its right edge, for a one-line box). */
+  /** Where the mark and popup sit: mark at the field's corner; popup positioned even when mark is absent (/wera or Alt+Shift+I). */
   const place = () => {
-    if (!field || !mark) return;
+    if (!field || (!mark && !pop)) return;
     const r = field.el.getBoundingClientRect();
-    if (!r.width || r.bottom < 0 || r.top > innerHeight) {
-      mark.style.display = 'none';
-      return;
+    const offscreen = !r.width || r.bottom < 0 || r.top > innerHeight;
+    if (mark) {
+      if (offscreen) {
+        mark.style.display = 'none';
+      } else {
+        mark.style.display = '';
+        const top = field.kind === 'textarea' ? r.bottom - 34 : r.top + (r.height - 28) / 2;
+        mark.style.top = `${Math.max(4, top)}px`;
+        mark.style.left = `${Math.min(innerWidth - 34, r.right - 34)}px`;
+      }
     }
-    mark.style.display = '';
-    const top = field.kind === 'textarea' ? r.bottom - 34 : r.top + (r.height - 28) / 2;
-    mark.style.top = `${Math.max(4, top)}px`;
-    mark.style.left = `${Math.min(innerWidth - 34, r.right - 34)}px`;
     if (pop) {
       const below = r.bottom + 8;
       const h = pop.offsetHeight || 320;
+      const w = pop.offsetWidth || 320;
       pop.style.top = `${below + h < innerHeight ? below : Math.max(8, r.top - h - 8)}px`;
-      pop.style.left = `${Math.max(12, Math.min(innerWidth - pop.offsetWidth - 12, r.right - pop.offsetWidth))}px`;
+      pop.style.left = `${Math.max(12, Math.min(innerWidth - w - 12, r.right - w))}px`;
     }
   };
 
@@ -524,12 +529,14 @@ export function startAssist(doc: Document): () => void {
       const fresh = el(doc, 'button', { class: 'btn', type: 'button' }, icon(doc, 'sparkles'), 'Draft a new one');
       fresh.addEventListener('click', () => {
         fresh.remove();
-        void run();
+        if (!pop?.isConnected) return;
+    void run();
       });
       savedBox.append(fresh);
       show({ text: hit.answer, needs: '' });
       return;
     }
+    if (!pop?.isConnected) return;
     void run();
   };
 

@@ -6,7 +6,7 @@ import { notifyDashboard, syncBridge } from '../shared/bridge';
 import { remoteCallable, settle, type PanelRequest, type RpcReply } from '../shared/rpc';
 import { clearProfileCache } from '../shared/profileCache';
 import { DEFAULT_SERVER, loadSession, normalizeServer, rememberTabJob, saveSession, setPendingServer } from '../shared/storage';
-import { signedInApi } from './jobs';
+import { clearBadgeCache, signedInApi } from './jobs';
 import * as frames from './frames';
 import { forgetJobSitePasswords, jobSitePassword, jobSitePasswords, setJobSitePassword, strongPassword } from './vault';
 import { isJobSiteHost } from '../shared/jobSites';
@@ -62,6 +62,7 @@ export async function handlePanel(msg: PanelRequest, tabId: number, frameId: num
         if (s) await new WeraApi(s.server, s.token, undefined, (p) => void notifyDashboard(s.server, p)).disconnect().catch(() => {});
         await saveSession(null);
         await clearProfileCache();
+        clearBadgeCache();
         // Job-site passwords go with the account unless the person chose to keep them (#265).
         if (!msg.keepPasswords) await forgetJobSitePasswords(null);
         return null;

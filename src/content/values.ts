@@ -47,7 +47,7 @@ export function valueFor(p: FieldPurpose, a: Applicant | Profile, ctx: ValueCont
       const parsed = parsePhone(a.phone, a.country ?? '');
       if (parsed) {
         const name = countryName(parsed.region) || a.country || 'United States';
-        // Keep country name paired with calling code so non-US +1 (e.g. Canada +1) never falls back to US.
+        // Keep country name paired with calling code for non-US +1 (e.g. Canada +1) so it never falls back to US.
         return parsed.region && parsed.region !== 'US' && parsed.calling === '1'
           ? `${name} +${parsed.calling}`
           : [...new Set([name, `+${parsed.calling}`].filter(Boolean))].join(OR);
