@@ -119,13 +119,12 @@ export async function apply(tabId: number, req: ApplyRequest): Promise<FillResul
     const f = parseField(it.id);
     byFrame.set(f.frameId, [...(byFrame.get(f.frameId) ?? []), { ...it, id: f.id }]);
   }
-  const out: FillResult[] = [];
-  for (const [frameId, list] of byFrame) {
+  const chunks = await Promise.all([...byFrame].map(async ([frameId, list]) => {
     const got = await sendTo<FillResult[] | null>(tabId, frameId, { type: 'wera:apply', req: { ...req, items: list } }).catch(() => null);
-    out.push(...(got ?? list.map((i) => ({ id: i.id, label: i.label ?? '', purpose: null, status: 'review' as const, required: false, note: "the page stopped answering Wera (it may have reloaded): fill it yourself or press Autofill again" })))
-      .map((r) => ({ ...r, id: frameField(frameId, r.id) })));
-  }
-  return out;
+    return (got ?? list.map((i) => ({ id: i.id, label: i.label ?? '', purpose: null, status: 'review' as const, required: false, note: "the page stopped answering Wera (it may have reloaded): fill it yourself or press Autofill again" })))
+      .map((r) => ({ ...r, id: frameField(frameId, r.id) }));
+  }));
+  return chunks.flat();
 }
 
 export async function snapshot(tabId: number): Promise<FieldSnapshot[]> {
@@ -156,12 +155,11 @@ export async function revert(tabId: number, ids?: string[]): Promise<{ id: strin
   } else {
     for (const frameId of await reach(tabId)) byFrame.set(frameId, undefined);
   }
-  const out: { id: string; ok: boolean; note?: string }[] = [];
-  for (const [frameId, local] of byFrame) {
+  const chunks = await Promise.all([...byFrame].map(async ([frameId, local]) => {
     const got = await sendTo<{ id: string; ok: boolean; note?: string }[]>(tabId, frameId, { type: 'wera:revert', ...(local ? { ids: local } : {}) }).catch(() => []);
-    out.push(...(got ?? []).map((r) => ({ ...r, id: frameField(frameId, r.id) })));
-  }
-  return out;
+    return (got ?? []).map((r) => ({ ...r, id: frameField(frameId, r.id) }));
+  }));
+  return chunks.flat();
 }
 
 export async function highlight(tabId: number, id: string): Promise<void> {
@@ -205,10 +203,10 @@ export async function options(tabId: number, ids: string[]): Promise<Record<stri
     byFrame.set(f.frameId, [...(byFrame.get(f.frameId) ?? []), f.id]);
   }
   const out: Record<string, string[]> = {};
-  for (const [frameId, list] of byFrame) {
+  await Promise.all([...byFrame].map(async ([frameId, list]) => {
     const got = await sendTo<Record<string, string[]> | null>(tabId, frameId, { type: 'wera:options', ids: list }).catch(() => null);
     for (const [id, opts] of Object.entries(got ?? {})) out[frameField(frameId, id)] = opts;
-  }
+  }));
   return out;
 }
 

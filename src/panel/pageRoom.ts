@@ -1,3 +1,5 @@
+import { isApplying } from '../content/plan';
+
 // Room for the open panel at the page's right edge, so it never covers the
 // site (its Apply button, the form). The page's own content moves over by
 // a margin on <html>; bars and buttons fixed to the window ignore that
@@ -142,6 +144,7 @@ export function makeRoom(doc: Document, px: number): () => void {
     }
   };
   const placeFixed = () => {
+    if (isApplying()) return;
     const edge = view.innerWidth - px;
     fit();
     for (const el of new Set([...candidates(doc), ...underStrip(doc, view, edge)])) {

@@ -37,6 +37,15 @@ button:focus-visible, a.link:focus-visible { outline: 2px solid #2563eb; outline
 .skills p { margin: 0; color: #475569; font-size: 11px; }
 .has { background: #dcfce7; color: #166534; }
 .lacks { background: #fef3c7; color: #92400e; }
+@media (prefers-color-scheme: dark) {
+  .card { color: #f1f5f9; border-color: #334155; background: #1e293b; }
+  button, a.link { border-color: #475569; background: #0f172a; color: #f1f5f9; }
+  button.primary { background: #f8fafc; color: #0f172a; border-color: #f8fafc; }
+  .skills { border-top-color: #334155; }
+  .skills h4, .skills p { color: #cbd5e1; }
+  .has { background: #14532d; color: #bbf7d0; }
+  .lacks { background: #78350f; color: #fde68a; }
+}
 `;
 
 /** Skills found for each job this page showed, so moving back to a job does not ask again. */
@@ -209,8 +218,8 @@ function renderCard(doc: Document, anchor: HTMLElement, draft: JobDraft, res: Ba
     }));
   }
 
-  // Tailoring is written and checked in the panel: open it on this job.
-  actions.appendChild(button(doc, 'Tailor resume', () => void sendSafe({ type: 'wera:panel-ensure', open: true })));
+  // Tailoring is written and checked in the panel: open it on this job with tailor intent.
+  actions.appendChild(button(doc, 'Tailor resume', () => void sendSafe({ type: 'wera:panel-ensure', open: true, action: 'tailor' })));
   actions.appendChild(button(doc, 'Open Wera', () => void sendSafe({ type: 'wera:panel-ensure', open: true }), true));
   card.appendChild(skills);
 }

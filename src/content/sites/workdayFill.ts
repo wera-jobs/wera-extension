@@ -12,14 +12,14 @@ import { norm } from '../places';
 
 type Hit = Option & { node: HTMLElement };
 
-/** Waits for fn to return something (checking every 60ms), up to ms. */
+/** Waits for fn to return something (checking every 25ms), up to ms. */
 async function until<T>(fn: () => T | null | undefined | false, ms: number): Promise<T | null> {
   const end = Date.now() + ms;
   for (;;) {
     const got = fn();
     if (got) return got;
     if (Date.now() > end) return null;
-    await wait(60);
+    await wait(25);
   }
 }
 
@@ -232,7 +232,7 @@ async function prompt(input0: HTMLInputElement, value: string, purpose: FieldPur
         if (m) return m;
         if (!opts.length && saysNone(cur)) {
           noneSince ||= Date.now();
-          if (Date.now() - noneSince > 1200) return 'none';
+          if (Date.now() - noneSince > 700) return 'none';
         } else noneSince = 0;
         return null;
       }, 6000);

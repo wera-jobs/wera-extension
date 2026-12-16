@@ -147,8 +147,8 @@ async function pickOpen(el: HTMLElement, value: string, purpose: FieldPurpose | 
   const start = Date.now();
   let shownSince = 0;
   let anything = false;
-  while (Date.now() - start < patience) {
-    await wait(50);
+  for (let first = true; Date.now() - start < patience; first = false) {
+    if (!first) await wait(30);
     const options = openOptions(el);
     // No list, not even "Loading...", a second after asking: none is coming.
     if (options.length) anything = true;
@@ -239,7 +239,7 @@ async function fillCombobox(el: HTMLInputElement, value: string, purpose: FieldP
   const degree = purpose === 'edu_degree' || purpose === 'degree';
   // A school, major, or degree is often worded slightly differently: try smart fallback searches.
   const searches = [...new Set(alternatives(value).flatMap((alt) => {
-    if (school) return schoolSearches(alt);
+    if (school) return schoolSearches(alt).slice(0, 5);
     if (major) {
       const s = searchText(alt, purpose);
       const words = s.split(/\s+/).filter((w) => w.length >= 4 && !/^(and|the|with|for|of)$/i.test(w));
@@ -266,13 +266,11 @@ async function fillCombobox(el: HTMLInputElement, value: string, purpose: FieldP
     const before = wrapperText(el);
     const hit = await pickOpen(el, value, purpose, school && typed ? 3500 : 2000);
     if (!hit) continue;
-    await wait(60);
-    // The choice shows (in the box, as a chip, or as the wrapper's new text): done. Clicking the
-    // option again would toggle it off in lists that pick several.
     const took = () => !!comboboxChoice(el) || (wrapperText(el) !== before && wrapperText(el).includes(hit.label.slice(0, 40)));
+    if (!took()) await wait(40);
     if (!took() && hit.node.isConnected && openOptions(el).some((o) => o.node === hit.node)) {
       press(hit.node);
-      await wait(60);
+      await wait(40);
     }
     if (took()) return hit.label;
   }
@@ -621,7 +619,7 @@ export async function enterValue(f: Field, purpose: FieldPurpose | null, value: 
         const alert = box?.querySelector<HTMLElement>('[role="alert"], [class*="error" i], [class*="invalid" i]');
         return (alert && !isHidden(alert) ? alert.textContent?.trim() : '') || 'the form rejected this value';
       };
-      await wait(40);
+      if (purpose === 'twitter' || el.getAttribute('aria-invalid') === 'true') await wait(30);
       let errMsg = fieldError(el);
       if (errMsg && purpose === 'twitter') {
         const alt = /^https?:\/\//i.test(shaped)

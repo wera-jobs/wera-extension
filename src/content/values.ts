@@ -106,8 +106,22 @@ export function valueFor(p: FieldPurpose, a: Applicant | Profile, ctx: ValueCont
     case 'question':
     case 'consent':
       return '';
-    default:
-      return a[p as keyof Applicant] ?? '';
+    default: {
+      const direct = a[p as keyof Applicant] ?? '';
+      if (direct) return direct;
+      // Fall back to structured resume entries when flat applicant fields are blank.
+      const prof = a as Profile;
+      const edu = prof.education?.[0];
+      const exp = prof.experience?.[0];
+      if (p === 'school' && edu?.school) return edu.school;
+      if (p === 'degree' && edu?.degree) return edu.degree;
+      if (p === 'major' && edu?.major) return edu.major;
+      if (p === 'gpa' && edu?.gpa) return edu.gpa;
+      if (p === 'graduation_year' && edu?.end) return /\b(19|20)\d{2}\b/.exec(edu.end)?.[0] ?? edu.end;
+      if (p === 'current_title' && exp?.title) return exp.title;
+      if (p === 'current_company' && exp?.company) return exp.company;
+      return '';
+    }
   }
 }
 

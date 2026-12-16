@@ -531,8 +531,9 @@ export function inFillQueue<T>(work: () => Promise<T>): Promise<T> {
 async function applyNow(root: ParentNode, items: FillItem[], opts: ApplyOptions, run: number): Promise<FillResult[]> {
   const fields = new Map(collectFields(root).map((f) => [f.id, f]));
   const doc = (root as Node).nodeType === 9 ? (root as Document) : (root as Node).ownerDocument;
-  // Some sites need time between fields to keep up (Workday re-renders after each one).
-  const pace = Math.max(opts.pace ?? 0, (doc && siteFor(doc)?.pace) || 0);
+  // Some sites need time between interactive portal widgets (Workday re-renders after dropdowns).
+  const explicitPace = opts.pace ?? 0;
+  const sitePace = (doc && siteFor(doc)?.pace) || 0;
   const user = doc ? watchUser(doc) : null;
   const out: FillResult[] = [];
   try {
@@ -645,7 +646,9 @@ async function applyNow(root: ParentNode, items: FillItem[], opts: ApplyOptions,
       opts.onProgress?.(res);
       // Filling moved the focus: back to the field the user was in.
       user?.giveBack();
-      if (pace) await wait(pace);
+      // Only apply site-level pace after interactive portal widgets (combobox, listbox); respect explicit caller pace.
+      const stepPace = f && (f.kind === 'combobox' || f.kind === 'listbox') ? Math.max(explicitPace, sitePace) : explicitPace;
+      if (stepPace) await wait(stepPace);
     }
   } finally {
     user?.stop();

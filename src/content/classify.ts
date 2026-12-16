@@ -166,6 +166,7 @@ function yesNoChoices(f: Field): boolean {
 
 // Details that are one fact, typed or picked: a long statement mentions them, it does not ask for them.
 const LONG_ASK = 90;
+const HIGH_SPECIFICITY_LONG = new Set<FieldPurpose>(['salary_expectation', 'linkedin', 'github', 'start_date', 'notice_period', 'years_experience']);
 // Short answers a form may give a big box: the box's size does not make them essays.
 const SHORT_ANSWERS = new Set<FieldPurpose>(['start_date', 'salary_expectation', 'notice_period', 'major', 'how_heard', 'referral']);
 const SELF_ID_LONG = new Set<FieldPurpose>(['hispanic', 'race', 'gender', 'veteran', 'disability', 'transgender', 'sexual_orientation', 'lgbtq', 'needs_sponsorship', 'authorized_to_work', 'authorized_no_sponsorship', 'over_18', 'consent', 'previously_employed', 'cover_letter', 'resume', 'work_preference', 'willing_to_travel']);
@@ -231,7 +232,7 @@ function generic(f: Field): FieldPurpose | null {
       // A lone tick box is a yes/no ("How did you hear: [x] LinkedIn" is not the LinkedIn URL).
       if (f.kind === 'checkbox' && !YES_NO_PURPOSES.has(purpose) && purpose !== 'consent') break;
       if (essay && purpose !== 'cover_letter' && !SHORT_ANSWERS.has(purpose)) break;
-      if (text.length > LONG_ASK && !SELF_ID_LONG.has(purpose)) break;
+      if (text.length > LONG_ASK && !SELF_ID_LONG.has(purpose) && !(HIGH_SPECIFICITY_LONG.has(purpose) && text.length <= 150)) break;
       return purpose;
     }
   }
