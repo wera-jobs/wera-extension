@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { derivedAnswer } from './derived';
 import { valueFor } from './values';
+import { matchOption } from './match';
+import { collectFields, listboxValue } from './fields';
+import { workday } from './sites/workday';
 import { needsDraft, needsSuggestion, type Row } from '../panel/rows';
 import type { Profile } from '../shared/types';
 
@@ -49,5 +52,36 @@ describe('Wave 2 audit regression tests (#355, #379)', () => {
     };
     expect(needsDraft(row)).toBe(true);
     expect(needsSuggestion(row)).toBe(false);
+  });
+
+  it('fixes #388-#390 regressions: readonly listboxValue, India/UK phoneCode, howHeard specific+no-referral-fallback, samePlace province, Workday sourcePrompt/resumeSection', () => {
+    // #388: readonly combobox reads el.value
+    document.body.innerHTML = '<input id="ro" readonly role="combobox" value="United States" />';
+    expect(listboxValue(document.getElementById('ro')!)).toBe('United States');
+
+    // #389: India/UK phoneCode never picks British Indian Ocean Territory
+    const phoneOpts = [
+      { label: 'British Indian Ocean Territory (+246)', value: 'IO' },
+      { label: 'India (+91)', value: 'IN' },
+      { label: 'United Kingdom (+44)', value: 'GB' },
+    ];
+    expect(matchOption(phoneOpts, valueFor('phone_code', { ...PROFILE, phone: '+91 98765 43210', country: 'India' }), 'phone_code')?.label).toBe('India (+91)');
+    expect(matchOption(phoneOpts, valueFor('phone_code', { ...PROFILE, phone: '+44 7700 900077', country: 'United Kingdom' }), 'phone_code')?.label).toBe('United Kingdom (+44)');
+
+    // #389: howHeard never falls back to referral trap and prefers specific site in same family
+    expect(matchOption([{ label: 'Know Someone at the Company', value: 'ref' }], 'Company Site', 'how_heard')).toBeNull();
+    expect(matchOption([{ label: 'Glassdoor', value: 'gd' }, { label: 'Indeed.com', value: 'in' }], 'Indeed', 'how_heard')?.label).toBe('Indeed.com');
+
+    // #389: samePlace requires primary province/state when present
+    expect(matchOption([{ label: 'Windsor, Nova Scotia, Canada', value: 'ns' }, { label: 'Windsor, Ontario, Canada', value: 'on' }], 'Windsor, ON, Canada', 'location')?.label).toBe('Windsor, Ontario, Canada');
+
+    // #390: Workday sourcePrompt referral follow-up & resumeSection upload
+    document.body.innerHTML = `
+      <div data-automation-id="formField-sourcePrompt"><label for="sp">What's their name or email address?*</label><input id="sp" type="text" /></div>
+      <div data-automation-id="resumeSection"><input id="res" type="file" data-automation-id="file-upload-input-ref" /></div>
+    `;
+    const fields = collectFields(document);
+    expect(workday.purpose?.(fields[0]!)).toBe('referral');
+    expect(workday.purpose?.(fields[1]!)).toBe('resume');
   });
 });

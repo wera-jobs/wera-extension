@@ -21,6 +21,7 @@ export function workdayKey(el: HTMLElement): string {
   if (own && !PART.test(own)) keys.push(own);
   const wrap = el.closest('[data-automation-id^="formField-"]')?.getAttribute('data-automation-id')?.slice('formField-'.length);
   if (wrap) keys.push(wrap);
+  if (own === 'file-upload-input-ref' && el.closest('[data-automation-id="resumeSection"]')) keys.push('resume');
   return keys.join(' ').toLowerCase();
 }
 
@@ -42,10 +43,11 @@ const NAMES: [RegExp, FieldPurpose | ((f: Field) => FieldPurpose | null | undefi
   [/phone-?extension\b|(^|[-_])extension\b/, () => null],
   [/phone-?number\b/, 'phone'],
   [/emailaddress\b|(^|[\s_-])email\b/, 'email'],
-  [/(^|[\s_-])source(prompt)?\b/, 'how_heard'],
+  [/(^|[\s_-])source(prompt)?\b/, (f) => (/name or email|their name|who referred|referred by|referral name/i.test(f.label) ? 'referral' : 'how_heard')],
   [/linkedin/, 'linkedin'],
   [/(^|[\s_-])skills\b/, 'skills'],
   [/\bresume\b/, 'resume'],
+  [/\battachments\b/, (f) => (/additional|cover|transcript|portfolio|certificat|reference|letter|supporting|other/i.test(`${f.label} ${f.hints}`) ? undefined : 'resume')],
   [/hispanicorlatino\b/, 'hispanic'],
   [/ethnicity/, 'race'],
   [/veteranstatus\b/, 'veteran'],

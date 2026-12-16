@@ -209,27 +209,32 @@ function samePlace(real: Option[], value: string): Option | null {
   const city = parts[0] ?? '';
   if (!city) return null;
   const c = norm(city);
-  const regionNames = new Set<string>();
+  const partSets: Set<string>[] = [];
   for (const part of parts.slice(1)) {
     const pNorm = norm(part);
     if (!pNorm) continue;
-    regionNames.add(pNorm);
+    const set = new Set<string>([pNorm]);
     const up = part.toUpperCase();
-    if (US_STATES[up]) regionNames.add(norm(US_STATES[up]!));
-    if (CA_PROVINCES[up]) regionNames.add(norm(CA_PROVINCES[up]!));
+    if (US_STATES[up]) set.add(norm(US_STATES[up]!));
+    if (CA_PROVINCES[up]) set.add(norm(CA_PROVINCES[up]!));
     // Bidirectional: full US state / Canadian province name -> 2-letter code.
     for (const [abbr, full] of [...Object.entries(US_STATES), ...Object.entries(CA_PROVINCES)]) {
-      if (norm(full) === pNorm) regionNames.add(abbr.toLowerCase());
+      if (norm(full) === pNorm) set.add(abbr.toLowerCase());
     }
-    for (const alias of countryAliases(part)) regionNames.add(alias);
+    for (const alias of countryAliases(part)) set.add(alias);
+    partSets.push(set);
   }
-  const names = [...regionNames];
   const inCity = real.filter((o) => norm(o.label) === c || norm(o.label).startsWith(`${c} `));
-  if (!names.length) return inCity[0] ?? null;
-  return inCity.find((o) => {
+  if (!partSets.length) return inCity[0] ?? null;
+  // Require the primary region (state/province, partSets[0]) to match when present so "Windsor, ON, Canada" never picks "Windsor, Nova Scotia, Canada".
+  const primary = [...partSets[0]!];
+  const byPrimary = inCity.find((o) => {
     const rest = ` ${norm(o.label).slice(c.length)} `;
-    return names.some((n) => rest.includes(` ${n} `));
-  }) ?? null;
+    return primary.some((n) => rest.includes(` ${n} `));
+  });
+  if (byPrimary) return byPrimary;
+  if (partSets.length > 1) return null;
+  return null;
 }
 
 /**
@@ -498,9 +503,9 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
     return null;
   }
   // "Where did you hear about us?" semantic synonyms: "Company Site" / "Company Website" matches "Career Page", etc.
+  // Never fall through to generic whole-word matching on a referral option ("Know Someone at the Company") when howHeardOption returns null.
   if (purpose === 'how_heard') {
-    const heard = howHeardOption(real, value);
-    if (heard) return heard;
+    return howHeardOption(real, value);
   }
   const wanted = new Set([v]);
   if (purpose === 'country' || purpose === 'phone_code') {
@@ -613,6 +618,9 @@ function howHeardOption(real: Option[], value: string): Option | null {
   if (fam) {
     const candidates = real.filter((o) => fam.match.test(o.label) && (!fam.exclude || !fam.exclude.test(o.label)));
     if (candidates.length) {
+      // Prefer an option in the family that actually contains the user's specific source ("Indeed" -> "Indeed.com" over "Glassdoor").
+      const specific = v.length >= 3 ? candidates.find((o) => norm(o.label).includes(v)) : undefined;
+      if (specific) return specific;
       if (fam.prefer) {
         const preferred = candidates.find((o) => fam.prefer!.test(o.label));
         if (preferred) return preferred;
@@ -662,7 +670,7 @@ function phoneCodeOption(real: Option[], value: string, wanted: Set<string>): Op
     const digits = code.replace(/^\+/, '');
     return new RegExp(`(?:^|[^\\d])(?:\\+${digits}|\\(${digits}\\)|\\s${digits}$)(?:$|[^\\d])`).test(label.trim());
   };
-  const isTerritory = (label: string) => /minor outlying|virgin islands|samoa/i.test(label);
+  const isTerritory = (label: string) => /minor outlying|virgin islands|samoa|british indian ocean/i.test(label);
   const hasName = (label: string, name: string) => !isTerritory(label) && new RegExp(`(^| )${escapeRe(name)}( |$)`).test(norm(label));
 
   // 1. Both country name/alias AND calling code in label ("United States +1", "United States (+1)", "USA (1)").
