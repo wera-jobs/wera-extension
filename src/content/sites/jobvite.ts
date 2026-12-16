@@ -31,7 +31,7 @@ function gate(doc: Document): string | null {
 
 export const jobvite: Site = {
   name: 'Jobvite',
-  matches: (doc) => /^jobs\.jobvite\.com$/i.test(doc.location?.hostname ?? ''),
+  matches: (doc) => /^(jobs|app)\.jobvite\.com$/i.test(doc.location?.hostname ?? ''),
   purpose(f) {
     if (f.kind !== 'file') return undefined;
     const says = attachment(f);

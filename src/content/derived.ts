@@ -6,8 +6,8 @@
 // application, a guessed "yes" is a false claim).
 import type { Applicant, Profile } from '../shared/types';
 import { yearsAsked, yearsWorked } from '../shared/years';
-import { degreeLevel } from './match';
-import { norm, US_NAMES } from './places';
+import { degreeLevel, expandMajor } from './match';
+import { norm, stateName, US_NAMES } from './places';
 
 export { yearsAsked, yearsWorked } from '../shared/years';
 
@@ -24,33 +24,7 @@ const GENERAL = /^(?:do|does) you have (?:a )?(?:minimum of |at least |more than
 const city = (s: string) => norm(s.split(',')[0] ?? '');
 
 const LEVEL_RANK: Record<string, number> = { high_school: 1, associate: 2, bachelor: 3, master: 4, doctorate: 5 };
-
-const FIELD_ALIASES: [string, string[]][] = [
-  ['computer science', ['cs', 'comp sci', 'computing', 'computer sciences']],
-  ['computer engineering', ['ce', 'comp eng']],
-  ['software engineering', ['swe', 'software development']],
-  ['electrical engineering', ['ee']],
-  ['mechanical engineering', ['me']],
-  ['data science', ['ds', 'data analytics']],
-  ['machine learning', ['ml']],
-  ['artificial intelligence', ['ai']],
-  ['information technology', ['it', 'information systems', 'mis']],
-  ['business administration', ['mba', 'bba', 'business']],
-  ['mathematics', ['math', 'applied mathematics', 'applied math']],
-];
-
-function expandField(raw: string): string[] {
-  const n = norm(raw);
-  if (!n) return [];
-  const out = new Set([n]);
-  for (const [canon, alts] of FIELD_ALIASES) {
-    if (n === canon || alts.includes(n) || n.includes(canon)) {
-      out.add(canon);
-      for (const a of alts) out.add(a);
-    }
-  }
-  return [...out];
-}
+const expandField = expandMajor;
 
 function educationAnswer(q: string, a: Applicant | Profile): Derived | null {
   if (!/^(?:is|are|do|does|did|have|has)\b/i.test(q)) return null;
@@ -96,6 +70,25 @@ function educationAnswer(q: string, a: Applicant | Profile): Derived | null {
       if (bestRank >= askedRank) {
         return { value: 'Yes', why: `your resume lists ${bestLabel}` };
       }
+      // If education is non-empty and the user's highest degree is strictly below the asked level (e.g. Bachelor's vs PhD), answer No locally.
+      if (bestRank > 0 && bestRank < askedRank && !/\b(pursuing|enrolled|working toward|expected)\b/i.test(q)) {
+        return { value: 'No', why: `your highest listed degree is ${bestLabel}` };
+      }
+    }
+  }
+  // 3. Student / graduation status: "Are you currently enrolled in a degree program?" / "Have you already graduated?"
+  const nowYear = new Date().getFullYear();
+  const latestEnd = Math.max(0, ...entries.map((e) => Number(/\b(19|20)\d{2}\b/.exec(e.end ?? '')?.[0] ?? 0)));
+  if (latestEnd > 0) {
+    if (/\b(currently enrolled|current student|currently attending|currently pursuing a degree)\b/i.test(q)) {
+      return latestEnd < nowYear
+        ? { value: 'No', why: `your most recent degree ended in ${latestEnd}` }
+        : { value: 'Yes', why: `your expected graduation is ${latestEnd}` };
+    }
+    if (/\b(have you (already )?graduated|completed your degree)\b/i.test(q)) {
+      return latestEnd < nowYear
+        ? { value: 'Yes', why: `you graduated in ${latestEnd}` }
+        : null;
     }
   }
   return null;
@@ -130,15 +123,27 @@ export function derivedAnswer(question: string, a: Applicant | Profile, ctx: { j
     if (home && there && (there.includes(home) || home.includes(there))) return { value: 'Yes', why: `you live in ${a.city} and want ${pref || 'office or hybrid'} work` };
     return null;
   }
-  // "Are you currently located in / based in the US?"
+  // "Are you currently employed?"
+  if (/^are you (currently |presently )?employed\b/i.test(q)) {
+    const exp = (a as Profile).experience;
+    if (exp?.length) {
+      const current = exp.some((e) => e.current);
+      return current ? { value: 'Yes', why: `your resume lists a current role` } : { value: 'No', why: `none of your listed roles are current` };
+    }
+  }
+  // "Are you currently located in / based in the US / Texas / Austin?"
   const located = /\b(?:currently )?(?:located|based|living|reside|residing) in (?:the )?([a-z .]+?)(?:\?|$| or | and |,)/i.exec(q);
   if (located && /^are you|^do you/i.test(q)) {
     const place = norm(located[1] ?? '');
     const country = norm(a.country ?? '');
+    const myState = norm(a.state ?? '');
+    const myStateFull = a.state ? norm(stateName(a.state)) : '';
     if (!place || !country) return null;
     const isUS = US_NAMES.includes(place) || place === 'us' || place === 'usa' || place === 'u s';
     if (isUS) return US_NAMES.includes(country) ? { value: 'Yes', why: `you live in ${a.country}` } : { value: 'No', why: `you live in ${a.country}` };
-    if (place === country || (home && place === home)) return { value: 'Yes', why: `you live in ${[a.city, a.country].filter(Boolean).join(', ')}` };
+    if (place === country || (home && place === home) || (myState && (place === myState || place === myStateFull))) {
+      return { value: 'Yes', why: `you live in ${[a.city, a.state, a.country].filter(Boolean).join(', ')}` };
+    }
     return null;
   }
   return null;

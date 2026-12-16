@@ -78,11 +78,15 @@ export function startDetector(doc: Document, delay = 800): () => void {
 
   const schedule = () => {
     if (woke || !extensionAlive()) return stop();
-    if (timer) return;
     if (doc.location.href !== lastHref) {
       lastHref = doc.location.href;
       idle = 0;
+      if (timer) {
+        window.clearTimeout(timer);
+        timer = 0;
+      }
     }
+    if (timer) return;
     timer = window.setTimeout(check, first ? Math.min(delay, 100) : delay * Math.min(2 ** Math.floor(idle / 3), 16));
     first = false;
   };
@@ -90,6 +94,8 @@ export function startDetector(doc: Document, delay = 800): () => void {
   const obs = new MutationObserver(schedule);
   obs.observe(doc, { childList: true, subtree: true });
   doc.addEventListener('visibilitychange', schedule);
+  window.addEventListener('popstate', schedule);
+  window.addEventListener('hashchange', schedule);
   schedule();
   if (doc.hidden) {
     void sendSafe<boolean>({ type: 'wera:queue', op: 'mine' }).then((q) => {

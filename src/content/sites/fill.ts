@@ -13,5 +13,5 @@ const FILLERS: Record<string, SiteFill> = { Workday: fillWorkday };
 /** The site's filler for a document: the value as the page now shows it, null when it did not take, undefined to use the general filler. */
 export function siteFiller(doc: Document): SiteFill | null {
   const site = siteFor(doc);
-  return site ? FILLERS[site.name] ?? null : null;
+  return site ? FILLERS[site.baseName ?? site.name] ?? null : null;
 }

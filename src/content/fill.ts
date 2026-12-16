@@ -87,7 +87,7 @@ export function wait(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-const OPTION_SEL = '[role="option"], [data-automation-id="promptOption"], [class*="select__option"], [id*="-option-"], [data-radix-collection-item], spl-select-option, spl-autocomplete-option, spl-option';
+const OPTION_SEL = '[role="option"], [data-automation-id="promptOption"], [class*="select__option"], [id*="-option-"], [data-radix-collection-item], spl-select-option, spl-autocomplete-option, spl-option, oj-option, .oj-listbox-result';
 
 /** The visible options of an open dropdown: its own list when it names one, else any listbox or react-select portal on the page (including shadow DOM). */
 function openOptions(el: HTMLElement): (Option & { node: HTMLElement })[] {
@@ -147,8 +147,8 @@ async function pickOpen(el: HTMLElement, value: string, purpose: FieldPurpose | 
   const start = Date.now();
   let shownSince = 0;
   let anything = false;
-  while (Date.now() - start < patience) {
-    await wait(50);
+  for (let first = true; Date.now() - start < patience; first = false) {
+    if (!first) await wait(30);
     const options = openOptions(el);
     // No list, not even "Loading...", a second after asking: none is coming.
     if (options.length) anything = true;
@@ -197,8 +197,8 @@ const SHOWN_CHOICE = '[class*="singleValue"], [class*="single-value"], [class*="
 export function comboboxChoice(el: HTMLInputElement): string {
   if (isWorkdayPrompt(el)) return promptChoice(el);
   if (el.value.trim()) return el.value.trim();
-  let n: Element | null = el.parentElement;
-  for (let i = 0; n && i < 4; i++, n = n.parentElement) {
+  let n: Element | null = parentOf(el);
+  for (let i = 0; n && i < 4; i++, n = parentOf(n)) {
     if (n.querySelectorAll('input, select, textarea').length > 1) break; // reached a neighbour's field
     const shown = n.querySelector(SHOWN_CHOICE);
     if (shown?.textContent?.trim()) return shown.textContent.trim();
@@ -239,7 +239,7 @@ async function fillCombobox(el: HTMLInputElement, value: string, purpose: FieldP
   const degree = purpose === 'edu_degree' || purpose === 'degree';
   // A school, major, or degree is often worded slightly differently: try smart fallback searches.
   const searches = [...new Set(alternatives(value).flatMap((alt) => {
-    if (school) return schoolSearches(alt);
+    if (school) return schoolSearches(alt).slice(0, 5);
     if (major) {
       const s = searchText(alt, purpose);
       const words = s.split(/\s+/).filter((w) => w.length >= 4 && !/^(and|the|with|for|of)$/i.test(w));
@@ -266,13 +266,11 @@ async function fillCombobox(el: HTMLInputElement, value: string, purpose: FieldP
     const before = wrapperText(el);
     const hit = await pickOpen(el, value, purpose, school && typed ? 3500 : 2000);
     if (!hit) continue;
-    await wait(60);
-    // The choice shows (in the box, as a chip, or as the wrapper's new text): done. Clicking the
-    // option again would toggle it off in lists that pick several.
     const took = () => !!comboboxChoice(el) || (wrapperText(el) !== before && wrapperText(el).includes(hit.label.slice(0, 40)));
+    if (!took()) await wait(40);
     if (!took() && hit.node.isConnected && openOptions(el).some((o) => o.node === hit.node)) {
       press(hit.node);
-      await wait(60);
+      await wait(40);
     }
     if (took()) return hit.label;
   }
@@ -318,10 +316,11 @@ export function schoolSearches(name: string): string[] {
 
 /** The text a field's own block shows, without its open list: it changes when a choice is made. */
 function wrapperText(el: HTMLElement): string {
-  let n: HTMLElement | null = el.parentElement;
-  for (let i = 0; n && i < 3; i++, n = n.parentElement) {
+  let n: Element | null = parentOf(el);
+  for (let i = 0; n && i < 3; i++, n = parentOf(n)) {
     if (n.querySelectorAll('input, select, textarea').length > 1) break;
-    if (n.parentElement && n.parentElement.querySelectorAll('input, select, textarea').length > 1) {
+    const p = parentOf(n);
+    if (p && p.querySelectorAll('input, select, textarea').length > 1) {
       const copy = n.cloneNode(true) as HTMLElement;
       copy.querySelectorAll('[role="listbox"], [class*="menu"]').forEach((m) => m.remove());
       return (copy.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -380,8 +379,8 @@ export function attachFile(input: HTMLInputElement, file: File) {
   const dt = new DataTransfer();
   dt.items.add(file);
   input.files = dt.files;
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-  input.dispatchEvent(new Event('change', { bubbles: true }));
+  input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
 }
 
 const UPLOAD_ERR = /upload|file|format|size|invalid|failed|unsupported|rejected|error|could not|unable/i;
@@ -395,12 +394,21 @@ const FILE_EXT_RE = /\b([a-z0-9][a-z0-9_. -]{1,80}\.(?:pdf|docx?|rtf))\b/i;
  * inspecting both `input.files` and ATS DOM attachment pills (Workday,
  * Greenhouse, iCIMS, Ashby, Lever) so carried-over resumes are not uploaded twice.
  */
+function uploadBoxOf(input: HTMLInputElement): HTMLElement | null {
+  let n: Element | null = input;
+  for (let i = 0; n && i < 6; i++, n = parentOf(n)) {
+    if (n instanceof HTMLElement && n.matches(UPLOAD_BOX)) return n;
+  }
+  const p = parentOf(input);
+  return p instanceof HTMLElement ? p : input.parentElement;
+}
+
 export function uploadedFileName(input: HTMLInputElement): string {
   const direct = input.files?.[0]?.name?.trim();
   if (direct) return direct;
-  const box = input.closest(UPLOAD_BOX) ?? input.parentElement;
+  const box = uploadBoxOf(input);
   if (!box) return '';
-  for (const item of box.querySelectorAll<HTMLElement>(UPLOAD_ITEM)) {
+  for (const item of deepQueryAll<HTMLElement>(box, UPLOAD_ITEM)) {
     if (isHidden(item)) continue;
     const t = (item.textContent ?? '').replace(/\s+/g, ' ').trim();
     const m = FILE_EXT_RE.exec(t);
@@ -408,7 +416,7 @@ export function uploadedFileName(input: HTMLInputElement): string {
     if (item.matches('[data-automation-id="file-upload-item"], [data-automation-id="file-upload-item-name"]') && t) return t.slice(0, 120);
   }
   // Fallback: a visible remove/delete/replace control alongside a rendered filename in the upload container.
-  const hasRemove = !!box.querySelector('button[aria-label*="remove" i], button[aria-label*="delete" i], [data-automation-id*="delete" i], [class*="remove" i], [class*="delete" i]');
+  const hasRemove = deepQueryAll<HTMLElement>(box, 'button[aria-label*="remove" i], button[aria-label*="delete" i], [data-automation-id*="delete" i], [class*="remove" i], [class*="delete" i]').length > 0;
   if (hasRemove) {
     const m = FILE_EXT_RE.exec(box.textContent ?? '');
     if (m?.[1]) return m[1];
@@ -424,10 +432,10 @@ export function uploadedFileName(input: HTMLInputElement): string {
 export async function verifyFileUpload(input: HTMLInputElement, fileName: string, maxWait = 4000): Promise<{ ok: boolean; note?: string }> {
   // Dropzones (React Dropzone, Greenhouse, Ashby, Workday) often clear the input at once and
   // show the file's name, or an error, only when their upload ends: watch for either a while.
-  const box = input.closest(UPLOAD_BOX) ?? input.parentElement;
+  const box = uploadBoxOf(input);
   const rejected = () => {
     if (!box) return false;
-    for (const err of box.querySelectorAll<HTMLElement>('[role="alert"], [data-automation-id*="error" i], [class*="error" i]')) {
+    for (const err of deepQueryAll<HTMLElement>(box, '[role="alert"], [data-automation-id*="error" i], [class*="error" i]')) {
       if (isHidden(err)) continue;
       const t = (err.textContent ?? '').trim();
       if (t && UPLOAD_ERR.test(t)) return true;
@@ -454,7 +462,7 @@ export async function verifyFileUpload(input: HTMLInputElement, fileName: string
 }
 
 // Text boxes that suggest places as you type (Lever's location, SmartRecruiters <spl-autocomplete>, Google Places): a suggestion must be picked.
-const SUGGESTING = new Set<FieldPurpose>(['location', 'city', 'exp_location']);
+const SUGGESTING = new Set<FieldPurpose>(['location', 'city', 'exp_location', 'address']);
 const SUGGESTIONS = '[role="option"], spl-autocomplete-option, spl-select-option, spl-option, .dropdown-location, [class*="suggestion"] li, [class*="suggestion-item"], [class*="autocomplete"] li, [class*="results"]:not([class*="no-results"]):not([class*="loading"]) > div, .pac-item';
 // "Loading...", "No results": what a list shows instead of suggestions.
 const NOT_A_SUGGESTION = /loading|no-results|empty|spinner/i;
@@ -499,23 +507,32 @@ export function looksSuggesting(el: HTMLInputElement): boolean {
 /** Types into a suggesting box and picks the suggestion that means value; null when none shows. */
 async function pickSuggestion(el: HTMLInputElement, value: string, purpose: FieldPurpose | null): Promise<string | null> {
   focusField(el);
-  // Search by the place's first part ("Dallas" for "Dallas, TX"), then pick the full match.
-  const search = value.split(',')[0]!.trim();
+  // Search with "City, State" when available (falling back to "City" if empty) so we don't pick Arlington, VA for Arlington, TX.
+  const parts = value.split(',').map((p) => p.trim()).filter(Boolean);
+  const fullQuery = parts.length >= 2 && purpose !== 'address' ? `${parts[0]}, ${parts[1]}` : value;
+  const shortQuery = parts[0] ?? value;
+  let search = fullQuery;
+  const hasRegion = parts.length >= 2 && purpose !== 'address';
   typeSearch(el, search);
   arrowDown(el);
   for (let i = 0; i < 40; i++) {
-    await wait(100);
+    await wait(i === 0 ? 50 : 100);
     const found = suggestionsNear(el);
-    // A slow site may have missed the first search: ask once more.
-    if (!found.length && i === 20) typeSearch(el, search);
+    // If "City, State" returned nothing after ~1s, retry with just "City".
+    if (!found.length && i === 10 && search !== shortQuery) {
+      search = shortQuery;
+      typeSearch(el, search);
+    } else if (!found.length && i === 20) {
+      typeSearch(el, search);
+    }
     if (!found.length) continue;
-    // A proper name takes only its own option ("Princeton" is not "Princeton Theological Seminary").
-    const loose = isProperName(purpose) ? undefined : found.find((o) => norm(o.label).startsWith(norm(value.split(',')[0]!)));
+    // Never let loose pick a conflicting state/province when value specified one.
+    const loose = isProperName(purpose) || hasRegion ? undefined : found.find((o) => norm(o.label).startsWith(norm(shortQuery)));
     const hit = (matchOption(found, value, purpose) ?? loose) as (Option & { node: HTMLElement }) | null;
     // The list may still be filling in: keep looking until time runs out.
     if (!hit) continue;
     press(hit.node);
-    await wait(80);
+    await wait(60);
     return el.value.trim() || hit.label;
   }
   return null;
@@ -575,8 +592,8 @@ export async function enterValue(f: Field, purpose: FieldPurpose | null, value: 
       if (!el.value.trim()) {
         setNativeValue(el, shaped, false);
         await wait(40);
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-        el.dispatchEvent(new Event('blur', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+        el.dispatchEvent(new Event('blur', { bubbles: true, composed: true }));
       }
       // Date part boxes (Workday's month and year) also listen for the digits being typed.
       if (el.getAttribute('role') === 'spinbutton') {
@@ -602,7 +619,7 @@ export async function enterValue(f: Field, purpose: FieldPurpose | null, value: 
         const alert = box?.querySelector<HTMLElement>('[role="alert"], [class*="error" i], [class*="invalid" i]');
         return (alert && !isHidden(alert) ? alert.textContent?.trim() : '') || 'the form rejected this value';
       };
-      await wait(40);
+      if (purpose === 'twitter' || el.getAttribute('aria-invalid') === 'true') await wait(30);
       let errMsg = fieldError(el);
       if (errMsg && purpose === 'twitter') {
         const alt = /^https?:\/\//i.test(shaped)

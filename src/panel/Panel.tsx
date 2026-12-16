@@ -45,6 +45,13 @@ export function Panel(props: PanelProps) {
   }
   return (
     <section role="dialog" aria-label="Wera"
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        if (feedback) setFeedback(false);
+        else if (details) setDetails(false);
+        else if (menu) setMenu(false);
+        else onOpen(false);
+      }}
       // Docked, the page makes room at once: the panel fades in where it will stay. Sliding in
       // would leave an empty strip beside the page for as long as the slide takes.
       className={clsx(props.docked ? 'anim-fade' : 'anim-slide', 'fixed z-[2147483646] flex flex-col overflow-hidden bg-bg',

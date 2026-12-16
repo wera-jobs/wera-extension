@@ -193,9 +193,15 @@ export function watchForJobs(doc: Document, delay = 1200): () => void {
   };
   const schedule = () => {
     if (!extensionAlive()) return stop();
+    // Another address is another page (a single-page site moved on): cancel backoff and look as soon as it settles.
+    if (looksFor && doc.location.href !== looksFor) {
+      idle = 0;
+      if (timer) {
+        window.clearTimeout(timer);
+        timer = 0;
+      }
+    }
     if (timer) return;
-    // Another address is another page (a single-page site moved on): look at it as soon as it settles.
-    if (doc.location.href !== looksFor) idle = 0;
     // The first look comes at once; later ones wait for the page to settle, longer while it shows no job.
     timer = window.setTimeout(() => void check().catch(() => {}), first ? Math.min(delay, 150) : delay * Math.min(2 ** Math.floor(idle / 3), 16));
     first = false;

@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LetterSteer, ResumeFile, ResumeSummary, RunAttachments, SuggestField, Suggestion, WeraApi } from '../shared/api';
 import { answerKey, bestAnswer, type SavedAnswer } from '../shared/answers';
 import { detailCorrection } from '../shared/details';
-import { describeError } from '../shared/errors';
+import { describeError, isSignedOut } from '../shared/errors';
 import { loadFlow, markApplying, saveFlow, takeApplying, type Flow } from '../shared/flow';
 import { queuedHere, reportQueue } from '../shared/queue';
 import { neverFill, neverKey, setNeverFill } from '../shared/neverFill';
@@ -58,12 +58,13 @@ function newHalt(): Halt {
 /** How long the panel keeps a resume file it fetched (a dashboard edit in between is picked up after this). */
 const RESUME_CACHE_MS = 10 * 60_000;
 
-export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settings, tabId: number | null, revealDelay = 700) {
+export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settings, tabId: number | null, revealDelay = 250) {
   const suggestedRef = useRef(new Map<string, Suggestion>());
   const [phase, setPhase] = useState<Phase>('idle');
   const [plan, setPlan] = useState<PagePlan | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState('');
+  const [signedOut, setSignedOut] = useState(false);
   // Problems that did not stop the fill ("your resume could not be loaded"), each said once.
   const [warnings, setWarnings] = useState<string[]>([]);
   const [notice, setNotice] = useState('');
@@ -155,6 +156,15 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       file.catch(() => {
         resumeCache.current = null;
       });
+    }
+    // Preload any existing cover letter for this job so the standalone Insert button is ready before full Autofill.
+    if (jobId != null && !files.current.letter) {
+      void api.coverLetter(jobId).then((l) => {
+        if (l?.body) {
+          files.current = { ...files.current, letter: l.body };
+          setLetter(l.body);
+        }
+      }).catch(() => {});
     }
   }, [onForm, api, jobId]);
 
@@ -262,8 +272,10 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     try {
       const j = await api.addJob(draft);
       page.setJob(j);
-      setNotice(`Saved ${j.title} at ${j.company} to your Wera lists, so this application shows up there.`);
-      return j.id;
+      const title = j?.title || draft.title || 'this job';
+      const company = j?.company || draft.company || '';
+      setNotice(`Saved ${title}${company ? ` at ${company}` : ''} to your Wera lists, so this application shows up there.`);
+      return j?.id ?? null;
     } catch (e) {
       warn(describeError(e, "Couldn't save this job to your Wera lists"), e);
       return null;
@@ -278,7 +290,8 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     setRows((rs) => rs.map((r) => (queued.has(r.id) ? { ...r, status: 'filling', result: undefined } : r)));
     const wantsLetterFile = list.some((r) => r.checked && r.value === LETTER && r.kind === 'file');
     const forJob = wantsLetterFile ? await ensureJob() : jobId;
-    const letterKey = `${forJob ?? ''}|${files.current.letter.length}|${files.current.letter.slice(0, 64)}|${files.current.letter.slice(-64)}`;
+    const letterText = files.current.letter ?? '';
+    const letterKey = `${forJob ?? ''}|${letterText.length}|${letterText.slice(0, 64)}|${letterText.slice(-64)}`;
     const cachedPdf = letterPdfCache.current?.key === letterKey ? letterPdfCache.current.file : null;
     const letterFile = !wantsLetterFile || forJob == null ? null : cachedPdf ?? await api.coverLetterPdf(forJob).then((f) => {
       if (f) letterPdfCache.current = { key: letterKey, file: f };
@@ -289,7 +302,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     });
     const { resume: file, letter: body } = files.current;
     if (halt.current.on) return [];
-    const results = await frames('apply', { items, resume: file ?? undefined, coverLetter: body || undefined, letterFile: letterFile ?? undefined, pace: 30 });
+    const results = await frames('apply', { items, resume: file ?? undefined, coverLetter: body || undefined, letterFile: letterFile ?? undefined, pace: 0 });
     const by = new Map(results.map((x) => [x.id, x]));
     setRows((rs) => rs.map((r) => {
       const x = by.get(r.id);
@@ -445,7 +458,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     }
     try {
       const l = await orStop(api.writeCoverLetter(forJob));
-      if (!l) return;
+      if (!l?.body) return;
       files.current = { ...files.current, letter: l.body };
       setLetter(l.body);
       log.info('autofill', 'wrote a cover letter for this job');
@@ -641,12 +654,13 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       const extra = await revealed(now, got.rows);
       await Promise.all([ai, extra.length ? Promise.all([suggestAndFill(extra), draftAndFill(extra), letterAndFill(extra)]) : null]);
       if (stopped()) return;
-      await followUps(got.rows);
+      await followUps(latest.current);
       for (let round = 0; round < 2 && !mine.on; round++) {
         now = await rescan();
         const more = await revealed(now, latest.current);
         if (!more.length) break;
         await Promise.all([suggestAndFill(more), draftAndFill(more)]);
+        await followUps(latest.current);
       }
       if (stopped()) return;
       setThinking(0);
@@ -742,8 +756,14 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       if (msg.event.type !== 'wera:field-changed') return;
       const { id, value } = msg.event;
       const row = latest.current.find((r) => r.id === id);
-      if (!row || row.status !== 'filled') return;
+      if (!row) return;
       const nextVal = value.trim();
+      // If the user manually filled a "Needs you" / review field on the page, update Completion & Needs you live (#365).
+      if (row.status !== 'filled') {
+        if (!nextVal) return;
+        setRows((rs) => rs.map((r) => (r.id === id ? { ...r, status: 'filled', result: nextVal, drafted: undefined, chosen: undefined } : r)));
+        return;
+      }
       const prevVal = (row.result || row.value).trim();
       if (nextVal === prevVal) return;
       changedIds.current.add(id);
@@ -831,6 +851,86 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     return () => window.clearTimeout(t);
   }, [phase]);
 
+  /** Scans the page for document slots alone without filling other fields or invoking AI. */
+  const scanDocRows = useCallback(async (purpose: 'cover_letter' | 'resume'): Promise<Row[]> => {
+    const existing = latest.current.filter((r) => r.purpose === purpose && (r.kind === 'file' || (purpose === 'cover_letter' && (r.kind === 'textarea' || r.kind === 'text'))));
+    if (existing.length) return existing;
+    try {
+      const p = applicant.current ?? (await loadProfileCache(api.dashboardUrl('')))?.view.applicant ?? (await api.applicant()).applicant;
+      const scanned = await frames('scan', { profile: p, answers: bank.current, resumeName: files.current.resume?.name, coverLetter: !!files.current.letter, company: posting.company, jobLocation: posting.location });
+      const found = rowsFor(scanned, sources.current, payFromText(posting.description))
+        .filter((r) => r.purpose === purpose && (r.kind === 'file' || (purpose === 'cover_letter' && (r.kind === 'textarea' || r.kind === 'text'))));
+      return found;
+    } catch {
+      return [];
+    }
+  }, [api, posting.company, posting.description, posting.location]);
+
+  /** Inserts ONLY the cover letter into the page's cover letter upload/textarea without running full Autofill (#362). */
+  const insertLetter = useCallback(async (): Promise<boolean> => {
+    setError('');
+    const body = files.current.letter;
+    if (!body) {
+      setError('Write a cover letter first, then insert it.');
+      return false;
+    }
+    try {
+      const spots = await scanDocRows('cover_letter');
+      if (!spots.length) {
+        await navigator.clipboard?.writeText(body).catch(() => {});
+        setNotice('No cover letter field found on this page. Copied your cover letter to the clipboard.');
+        return false;
+      }
+      const target = spots.map((r): Row => ({ ...r, value: LETTER, source: 'ai', note: 'Wera put your cover letter here', checked: true, drafted: true }));
+      if (latest.current.length) merge(target);
+      const res = await fill(target);
+      const ok = res.some((x) => x.status === 'filled' || x.status === 'already');
+      if (ok) {
+        const isFile = target.some((r) => r.kind === 'file');
+        setNotice(isFile ? 'Attached your cover letter PDF.' : 'Inserted your cover letter into the form.');
+      }
+      return ok;
+    } catch (e) {
+      if (isSignedOut(e)) setSignedOut(true);
+      setError(describeError(e, "Couldn't insert the cover letter"));
+      return false;
+    }
+  }, [fill, merge, scanDocRows]);
+
+  /** Inserts ONLY the selected/main resume into the page's resume upload without running full Autofill (#363). */
+  const insertResume = useCallback(async (): Promise<boolean> => {
+    setError('');
+    try {
+      let file = files.current.resume;
+      if (!file) {
+        file = await api.resumeFile(jobId, picked.current);
+        if (file) {
+          files.current = { ...files.current, resume: file };
+          setResume(file);
+        }
+      }
+      if (!file) {
+        setError('Upload a resume in your Wera profile first.');
+        return false;
+      }
+      const spots = await scanDocRows('resume');
+      if (!spots.length) {
+        setNotice('No resume upload field found on this page.');
+        return false;
+      }
+      const target = spots.map((r): Row => ({ ...r, value: RESUME, source: 'resume', checked: true }));
+      if (latest.current.length) merge(target);
+      const res = await fill(target);
+      const ok = res.some((x) => x.status === 'filled' || x.status === 'already');
+      if (ok) setNotice(`Attached ${file.name}.`);
+      return ok;
+    } catch (e) {
+      if (isSignedOut(e)) setSignedOut(true);
+      setError(describeError(e, "Couldn't attach the resume"));
+      return false;
+    }
+  }, [api, fill, jobId, merge, scanDocRows]);
+
   /** Writes the cover letter (for a form that asks for one) and fills it. */
   const writeLetter = useCallback(async (steer?: LetterSteer): Promise<boolean> => {
     setError('');
@@ -841,6 +941,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     }
     try {
       const l = await api.writeCoverLetter(forJob, undefined, steer);
+      if (!l?.body) return false;
       files.current = { ...files.current, letter: l.body };
       setLetter(l.body);
       // Into the form at once: the letter's box or upload, empty or holding Wera's earlier letter.
@@ -850,13 +951,16 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
         const rows = spots.map((r): Row => ({ ...r, value: LETTER, source: 'ai', note: 'Wera wrote this letter for this job: read it', checked: true, drafted: true }));
         merge(rows);
         await fill(rows);
+      } else {
+        await insertLetter();
       }
       return true;
     } catch (e) {
+      if (isSignedOut(e)) setSignedOut(true);
       setError(describeError(e, "Couldn't write the cover letter"));
       return false;
     }
-  }, [api, ensureJob, fill, merge]);
+  }, [api, ensureJob, fill, insertLetter, merge]);
 
   /** Saves the user's own edit of the letter, and puts that in the form. */
   const saveLetter = useCallback(async (body: string): Promise<boolean> => {
@@ -864,12 +968,14 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     if (forJob == null) return false;
     try {
       const l = await api.writeCoverLetter(forJob, body);
+      if (!l?.body) return false;
       files.current = { ...files.current, letter: l.body };
       setLetter(l.body);
-      const spots = latest.current.filter((r) => r.purpose === 'cover_letter' && r.value === LETTER && r.status === 'filled');
-      if (spots.length) await fill(spots.map((r) => ({ ...r, checked: true })));
+      const spots = latest.current.filter((r) => r.purpose === 'cover_letter' && (r.value === LETTER || r.status === 'filled'));
+      if (spots.length) await fill(spots.map((r) => ({ ...r, value: LETTER, checked: true })));
       return true;
     } catch (e) {
+      if (isSignedOut(e)) setSignedOut(true);
       setError(describeError(e, "Couldn't save the letter"));
       return false;
     }
@@ -904,17 +1010,20 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       setSelectedResumeId(doc.id);
       picked.current = doc.id;
       resumeCache.current = null;
-      const attached = latest.current.find((r) => r.value === RESUME && (r.status === 'filled' || r.status === 'already'));
+      const attached = latest.current.find((r) => r.purpose === 'resume' && r.kind === 'file');
       if (attached) {
-        await fill([{ ...attached, checked: true }]);
+        await fill([{ ...attached, value: RESUME, checked: true }]);
         setNotice(`Attached ${doc.title || file.name}.`);
+      } else {
+        await insertResume();
       }
       return true;
     } catch (e) {
+      if (isSignedOut(e)) setSignedOut(true);
       setError(describeError(e, "Couldn't switch resumes"));
       return false;
     }
-  }, [api, fill, resumes]);
+  }, [api, fill, insertResume, resumes]);
 
   /** Writes a resume for this job, and puts it in the form if Wera already attached the other. */
   const tailor = useCallback(async (): Promise<boolean> => {
@@ -935,17 +1044,19 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       setResume(file);
       setResumes(list);
       if (file?.id != null) setSelectedResumeId(file.id);
-      const attached = latest.current.find((r) => r.value === RESUME && r.status === 'filled');
-      if (attached) await fill([{ ...attached, checked: true }]);
+      const attached = latest.current.find((r) => r.purpose === 'resume' && r.kind === 'file');
+      if (attached) await fill([{ ...attached, value: RESUME, checked: true }]);
+      else await insertResume();
       return true;
     } catch (e) {
+      if (isSignedOut(e)) setSignedOut(true);
       setError(describeError(e, "Couldn't tailor your resume"));
       return false;
     }
-  }, [api, ensureJob, fill, resumes]);
+  }, [api, ensureJob, fill, insertResume, resumes]);
 
   const busy = phase === 'reading' || phase === 'filling' || phase === 'thinking' || phase === 'stopping' || phase === 'continuing';
-  /** A fill the user can stop. */
-  const stoppable = phase === 'reading' || phase === 'filling' || phase === 'thinking';
-  return { stop, stoppable, phase, plan, rows, error, warnings, notice, resume, resumes, selectedResumeId, selectResume, letter, flow, thinking, busy, noAiHere: noAiHere && !draftAnyway, corrections, acceptCorrection, dismissCorrection, autofill, fillOne, acceptGuesses, continueOn, writeLetter, saveLetter, tailor, learn, setNotice, draftDespitePolicy, undo, setNever };
+  /** A fill or continue wait the user can stop. */
+  const stoppable = phase === 'reading' || phase === 'filling' || phase === 'thinking' || phase === 'continuing';
+  return { stop, stoppable, phase, plan, rows, error, signedOut, warnings, notice, resume, resumes, selectedResumeId, selectResume, insertResume, letter, insertLetter, flow, thinking, busy, noAiHere: noAiHere && !draftAnyway, corrections, acceptCorrection, dismissCorrection, autofill, fillOne, acceptGuesses, continueOn, writeLetter, saveLetter, tailor, learn, setNotice, draftDespitePolicy, undo, setNever };
 }

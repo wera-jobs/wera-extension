@@ -6,20 +6,20 @@
 import type { FieldPurpose } from '../../shared/types';
 import { isHidden, isWorkdayPrompt, listboxValue, promptChoice, type Field, type Option } from '../fields';
 import { focusField, setNativeValue, wait } from '../fill';
-import { matchOption, searchText } from '../match';
+import { matchOption, schoolFullName, searchText } from '../match';
 import { parseDate } from '../values';
 import { norm } from '../places';
 
 type Hit = Option & { node: HTMLElement };
 
-/** Waits for fn to return something (checking every 60ms), up to ms. */
+/** Waits for fn to return something (checking every 25ms), up to ms. */
 async function until<T>(fn: () => T | null | undefined | false, ms: number): Promise<T | null> {
   const end = Date.now() + ms;
   for (;;) {
     const got = fn();
     if (got) return got;
     if (Date.now() > end) return null;
-    await wait(60);
+    await wait(25);
   }
 }
 
@@ -102,7 +102,24 @@ async function dropdown(btn: HTMLElement, value: string, purpose: FieldPurpose |
     return null;
   }
   opt.node.scrollIntoView?.({ block: 'nearest' });
-  const took = () => norm(btn.isConnected ? btn.textContent ?? '' : '').includes(norm(opt.label));
+  const btnId = btn.id;
+  const wrapAuto = btn.closest('[data-automation-id^="formField-"]')?.getAttribute('data-automation-id') ?? '';
+  const liveBtn = () => {
+    if (btn.isConnected) return btn;
+    if (btnId) {
+      const byId = doc.getElementById(btnId);
+      if (byId) return byId;
+    }
+    if (wrapAuto) {
+      const byWrap = doc.querySelector<HTMLElement>(`[data-automation-id="${CSS.escape(wrapAuto)}"] button[aria-haspopup="listbox"], [data-automation-id="${CSS.escape(wrapAuto)}"] button`);
+      if (byWrap) return byWrap;
+    }
+    return btn;
+  };
+  const took = () => {
+    const cur = liveBtn();
+    return cur.isConnected && norm(cur.textContent ?? '').includes(norm(opt.label));
+  };
   pointer(opt.node);
   let ok = await until(took, 2500);
   if (!ok && opt.node.isConnected) {
@@ -135,8 +152,12 @@ function saysNone(input: HTMLElement): boolean {
 }
 
 /** The prompt box's live input (Workday re-renders it after each pick). */
-function liveInput(input: HTMLInputElement): HTMLInputElement {
+function liveInput(box: HTMLElement, input: HTMLInputElement): HTMLInputElement {
   if (input.isConnected) return input;
+  if (box.isConnected) {
+    const found = box.querySelector<HTMLInputElement>('input[data-automation-id="searchBox"], input');
+    if (found) return found;
+  }
   return promptBox(input).querySelector<HTMLInputElement>('input[data-automation-id="searchBox"], input') ?? input;
 }
 
@@ -158,7 +179,9 @@ const GENERIC_PROMPT_WORDS = /^(and|the|with|from|university|college|school|inst
 function promptKeywords(value: string, purpose: FieldPurpose | null): string[] {
   const out: string[] = [];
   if (purpose === 'school' || purpose === 'edu_school') {
-    const plain = value.trim().replace(/^the\s+/i, '').replace(/,.*$/, '').trim();
+    const full = schoolFullName(value.trim());
+    if (full !== value.trim()) out.push(full);
+    const plain = full.replace(/^the\s+/i, '').replace(/,.*$/, '').trim();
     if (/\s+at\s+/i.test(plain)) out.push(plain.replace(/\s+at\s+/i, ' - '));
     const campus = /\s+(?:at|-|–|,)\s+/i.test(plain) ? plain.split(/\s+(?:at|-|–|,)\s+/i).slice(-1)[0]!.trim() : '';
     if (campus.length >= 3) out.push(campus);
@@ -177,38 +200,51 @@ function promptKeywords(value: string, purpose: FieldPurpose | null): string[] {
 async function prompt(input0: HTMLInputElement, value: string, purpose: FieldPurpose | null): Promise<string | null> {
   const box = promptBox(input0);
   const chosen = promptChoice(input0);
-  if (chosen && matchOption(chosen.split(' | ').map((l) => ({ label: l, value: l })), value, purpose)) return chosen;
+  if (chosen) {
+    const pills = chosen.split(' | ').map((l) => l.trim()).filter(Boolean);
+    if (purpose === null ? pills.some((l) => norm(l) === norm(value)) : !!matchOption(pills.map((l) => ({ label: l, value: l })), value, purpose)) {
+      return chosen;
+    }
+  }
   const path = value.split('>').map((s) => s.trim()).filter(Boolean);
   const want = path[path.length - 1] ?? value;
   // A category path is browsed from the full list; a value is searched, then by its telling words / dash variants.
-  const terms = path.length > 1 ? [''] : [...new Set([searchText(want, purpose), ...promptKeywords(want, purpose)].filter(Boolean))];
-  const picked = (label: string) => norm(promptChoice(liveInput(input0))).includes(norm(label));
+  // For how_heard, append '' as a final fallback so nested category trees open when leaf search returns "No Items".
+  const baseTerms = path.length > 1 ? [''] : [...new Set([searchText(want, purpose), ...promptKeywords(want, purpose)].filter(Boolean))];
+  const terms = purpose === 'how_heard' && !baseTerms.includes('') ? [...baseTerms, ''] : baseTerms;
+  const picked = (label: string) => {
+    const cur = promptChoice(liveInput(box, input0));
+    if (!cur) return false;
+    if (purpose === null) return cur.split(' | ').some((l) => norm(l) === norm(label));
+    return norm(cur).includes(norm(label));
+  };
   for (const term of terms) {
-    search(liveInput(input0), term);
+    search(liveInput(box, input0), term);
     let step = 0;
     for (let level = 0; level < 3; level++) {
       // Results, or a "No Items" that stays (it flashes before results arrive).
       let noneSince = 0;
       const target = path.length > 1 ? path[Math.min(step, path.length - 1)]! : want;
       const hit = await until<Hit | 'none'>(() => {
-        const opts = promptOptions(liveInput(input0));
+        const cur = liveInput(box, input0);
+        const opts = promptOptions(cur);
         const m = matchOption(opts, target, purpose) as Hit | null;
         if (m) return m;
-        if (!opts.length && saysNone(liveInput(input0))) {
+        if (!opts.length && saysNone(cur)) {
           noneSince ||= Date.now();
-          if (Date.now() - noneSince > 1200) return 'none';
+          if (Date.now() - noneSince > 700) return 'none';
         } else noneSince = 0;
         return null;
       }, 6000);
       if (!hit || hit === 'none') break;
-      const before = promptOptions(liveInput(input0)).map((o) => o.label).join('|');
+      const before = promptOptions(liveInput(box, input0)).map((o) => o.label).join('|');
       pointer(hit.node);
-      const res = await until(() => (picked(hit.label) ? 'picked' : promptOptions(liveInput(input0)).map((o) => o.label).join('|') !== before ? 'changed' : null), 2500);
+      const res = await until(() => (picked(hit.label) ? 'picked' : promptOptions(liveInput(box, input0)).map((o) => o.label).join('|') !== before ? 'changed' : null), 2500);
       if (res === 'picked') {
         closeLists(box.ownerDocument);
         return hit.label;
       }
-      if (res === 'changed' && promptOptions(liveInput(input0)).length) {
+      if (res === 'changed' && promptOptions(liveInput(box, input0)).length) {
         step++;
         continue; // a category opened its sub-list: match again in it
       }
@@ -218,7 +254,7 @@ async function prompt(input0: HTMLInputElement, value: string, purpose: FieldPur
       if (await until(() => picked(hit.label), 1500)) return hit.label;
       break;
     }
-    const live = liveInput(input0);
+    const live = liveInput(box, input0);
     if (live.value) setNativeValue(live, '');
   }
   closeLists(box.ownerDocument);
@@ -227,12 +263,16 @@ async function prompt(input0: HTMLInputElement, value: string, purpose: FieldPur
 
 /** Skills: one pill per skill (up to ten), each searched and picked. */
 async function skills(input: HTMLInputElement, value: string): Promise<string | null> {
+  const box = promptBox(input);
   const want = value.split(/\s*[,|;]\s*/).filter(Boolean).slice(0, 10);
   const got: string[] = [];
   for (const s of want) {
-    const label = await prompt(liveInput(input), s, null);
+    const label = await prompt(liveInput(box, input), s, null);
     if (label) got.push(label);
   }
+  const live = liveInput(box, input);
+  if (live.isConnected && live.value) setNativeValue(live, '');
+  closeLists(box.ownerDocument);
   return got.length ? got.join(', ') : null;
 }
 
@@ -274,9 +314,13 @@ async function datePart(el: HTMLInputElement, value: string): Promise<string | n
   setInputRaw(el, v);
   el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: v }));
   el.dispatchEvent(new Event('change', { bubbles: true }));
+  el.dispatchEvent(new Event('blur', { bubbles: true }));
+  el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
   await wait(20);
-  // If the widget ignored bulk input, type the digits one by one.
+  // If blur cleared the spinbutton because Workday ignored bulk input, re-focus and type digits one by one.
   if (el.value.replace(/^0+/, '') !== v.replace(/^0+/, '')) {
+    focusField(el);
+    pointer(el);
     let typed = '';
     for (const ch of v) {
       typed += ch;
@@ -287,10 +331,10 @@ async function datePart(el: HTMLInputElement, value: string): Promise<string | n
       el.dispatchEvent(new KeyboardEvent('keyup', { key: ch, code: `Digit${ch}`, bubbles: true }));
     }
     el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.dispatchEvent(new Event('blur', { bubbles: true }));
+    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    await wait(30);
   }
-  el.dispatchEvent(new Event('blur', { bubbles: true }));
-  el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
-  await wait(40);
   return /\d/.test(el.value) ? el.value : null;
 }
 

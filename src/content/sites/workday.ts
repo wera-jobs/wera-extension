@@ -21,7 +21,6 @@ export function workdayKey(el: HTMLElement): string {
   if (own && !PART.test(own)) keys.push(own);
   const wrap = el.closest('[data-automation-id^="formField-"]')?.getAttribute('data-automation-id')?.slice('formField-'.length);
   if (wrap) keys.push(wrap);
-  if (own === 'file-upload-input-ref') keys.push('resume');
   return keys.join(' ').toLowerCase();
 }
 
@@ -46,7 +45,7 @@ const NAMES: [RegExp, FieldPurpose | ((f: Field) => FieldPurpose | null | undefi
   [/(^|[\s_-])source(prompt)?\b/, 'how_heard'],
   [/linkedin/, 'linkedin'],
   [/(^|[\s_-])skills\b/, 'skills'],
-  [/resume|attachments\b/, 'resume'],
+  [/\bresume\b/, 'resume'],
   [/hispanicorlatino\b/, 'hispanic'],
   [/ethnicity/, 'race'],
   [/veteranstatus\b/, 'veteran'],
@@ -67,8 +66,8 @@ const NAMES: [RegExp, FieldPurpose | ((f: Field) => FieldPurpose | null | undefi
   [/firstyearattended\b/, 'edu_start'],
   [/lastyearattended\b/, 'edu_end'],
   // Names whose meaning depends on the block they sit in.
-  [/(^|[\s_-])startdate\b/, (f) => (f.section === 'education' || /education/i.test(workdayKey(f.el)) ? 'edu_start' : f.section === 'experience' || /workexperience/i.test(workdayKey(f.el)) ? 'exp_start' : undefined)],
-  [/(^|[\s_-])enddate\b/, (f) => (f.section === 'education' || /education/i.test(workdayKey(f.el)) ? 'edu_end' : f.section === 'experience' || /workexperience/i.test(workdayKey(f.el)) ? 'exp_end' : undefined)],
+  [/(^|[\s_-])(start|from)date\b/, (f) => (f.section === 'education' || /education/i.test(workdayKey(f.el)) ? 'edu_start' : f.section === 'experience' || /workexperience/i.test(workdayKey(f.el)) ? 'exp_start' : undefined)],
+  [/(^|[\s_-])(end|to)date\b/, (f) => (f.section === 'education' || /education/i.test(workdayKey(f.el)) ? 'edu_end' : f.section === 'experience' || /workexperience/i.test(workdayKey(f.el)) ? 'exp_end' : undefined)],
   [/(^|[\s_-])description\b/, (f) => (f.section === 'experience' ? 'exp_description' : undefined)],
   [/(^|[\s_-])location\b/, (f) => (f.section === 'experience' ? 'exp_location' : undefined)],
   [/(^|[\s_-])(country|countrydropdown)\b|address(section)?[-_]+country\b|country--country\b/, 'country'],

@@ -9,7 +9,7 @@
 import type { FieldPurpose } from '../shared/types';
 import { classify } from './classify';
 import { ENTRY_PURPOSES } from './entries';
-import { collectFields } from './fields';
+import { collectFields, deepQueryAll, isHidden } from './fields';
 import { gateOf } from './gate';
 import { outOfSight } from './hidden';
 import { isApplicantHost } from './frames';
@@ -34,9 +34,12 @@ const SECTIONS = [
 // A job's address that no longer has the job.
 const GONE = /\b(page|job|position|posting|role) (was )?not found\b|^(404|not found)\b|no longer (available|accepting|open)\b|job (has )?(expired|closed)\b/i;
 
-/** The page's job title as people see it: the main heading. */
+/** The page's job title as people see it: the main visible heading (ignoring hidden modals like Oracle's "Are You Still With Us?"). */
 function headline(doc: Document): string {
-  const h1 = [...doc.querySelectorAll('h1')].map((h) => (h.textContent ?? '').trim()).find((t) => t.length >= 3 && t.length <= 140);
+  const h1 = [...doc.querySelectorAll('h1')]
+    .filter((h) => !isHidden(h) && !outOfSight(h))
+    .map((h) => (h.textContent ?? '').replace(/&nbsp;|\u00a0/gi, ' ').replace(/\s+/g, ' ').trim())
+    .find((t) => t.length >= 3 && t.length <= 140);
   return h1 ?? '';
 }
 
@@ -106,8 +109,11 @@ export function ownApplicationForm(doc: Document): boolean {
   const raw = collectFields(doc, undefined, true);
   const fields = raw.map(classify);
   const known = fields.filter((p) => p !== null && p !== 'question' && p !== 'consent').length;
-  // Some systems start with nothing but the applicant's email (Oracle, iCIMS).
-  if (known === 1 && applicantSite && applyStep(url) && fields.includes('email')) return true;
+  // Some systems start with nothing but the applicant's email (Oracle, iCIMS) — including an open <dialog> gate on /job/<id>.
+  const hasOpenDialog = !!doc.querySelector('dialog[open]');
+  if (known === 1 && applicantSite && (applyStep(url) || (atsSite && hasOpenDialog)) && fields.includes('email')) return true;
+  // A careers search/listing page with ?gh_jid= (e.g. Stripe) that only has a newsletter email input is NOT an application form.
+  if (/\/careers\/search\b/i.test(doc.location.pathname) && known <= 1 && !fields.includes('resume')) return false;
   // On an ATS host or explicit apply step, a resume upload or >= 2 fillable controls (including screening questions) is an application form.
   if (atsSite || (applicantSite && applyStep(url))) {
     if (fields.includes('resume')) return true;
@@ -130,8 +136,8 @@ export function ownApplicationForm(doc: Document): boolean {
 /** Whether the page holds an application form (here or in an embedded applicant system's frame). */
 export function hasApplicationForm(doc: Document): boolean {
   if (ownApplicationForm(doc)) return true;
-  // A careers page with the application embedded from its applicant system.
-  return [...doc.querySelectorAll('iframe')].some((f) => {
+  // A careers page with the application embedded from its applicant system (including inside shadow DOM).
+  return deepQueryAll<HTMLIFrameElement>(doc, 'iframe').some((f) => {
     const src = f.getAttribute('src') ?? '';
     if (EMBEDDED_FORM.test(src)) return true;
     try {

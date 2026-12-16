@@ -12,7 +12,9 @@ export { bodyText, looksSubmitted, shown, submittedAddress };
 
 /** The fillable fields now on the page, as a signature that changes when a new step appears. */
 export function formSignature(doc: Document): { count: number; key: string; labels: string[] } {
-  const labels = collectFields(doc, undefined, true).filter((f) => classify(f) !== null).map((f) => f.label);
+  const labels = collectFields(doc, undefined, true)
+    .filter((f) => classify(f) !== null || /^\(?if (yes|no|so|applicable|other)\b/i.test(f.label))
+    .map((f) => f.label);
   return { count: labels.length, key: labels.join('|'), labels };
 }
 
@@ -30,12 +32,16 @@ export function watchPage(doc: Document, notify: (e: ContentEvent) => void, dela
   let timer = 0;
   const check = () => {
     timer = 0;
-    // A single-page site moved to another page (another job, the apply step) without loading.
+    if (isApplying()) return;
+    // A single-page site moved to another page (another job, the apply step, or /thanks) without loading.
     if (doc.location.href !== href) {
       href = doc.location.href;
       last = formSignature(doc);
-      submitted = looksSubmitted(bodyText(doc));
+      const nowSubmitted = looksSubmitted(bodyText(doc));
+      const justSubmitted = !submitted && nowSubmitted;
+      submitted = nowSubmitted;
       notify({ type: 'wera:navigated', url: href });
+      if (justSubmitted) notify({ type: 'wera:submitted' });
       return;
     }
     const sig = formSignature(doc);

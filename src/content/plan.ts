@@ -73,7 +73,14 @@ export function groupOf(purpose: FieldPurpose | null): FieldGroup {
  * choices load later keeps them all, to try in turn when filling.
  */
 function asOption(f: Field, value: string, purpose: FieldPurpose | null): string | null {
-  if (f.kind === 'text' || f.kind === 'textarea') return firstChoice(value);
+  if (f.kind === 'text' || f.kind === 'textarea') {
+    // Plain text calling-code box wants "+1" (or calling code), never "United States".
+    if (purpose === 'phone_code') {
+      const plus = /\+\d{1,4}\b/.exec(value)?.[0];
+      if (plus) return plus;
+    }
+    return firstChoice(value);
+  }
   if (!CHOICE.has(f.kind) || f.options.length === 0) return value;
   if (f.kind === 'checkboxes') {
     const hits = choicesOf(value, purpose).map((v) => matchOption(f.options, v, purpose)).filter((o) => o != null);
@@ -113,6 +120,24 @@ function derived(purpose: FieldPurpose, f: Field, a: Applicant | Profile, compan
       const there = countryIn(f.label) || countryIn(jobLocation);
       if (!a.citizenship || !sameCountry(there, a.citizenship)) return '';
       return purpose === 'needs_sponsorship' ? 'no' : 'yes';
+    }
+    case 'willing_to_relocate': {
+      // If the question asks about relocating to a foreign country, never blindly answer "yes".
+      if (abroad(f, a, jobLocation)) return '';
+      const label = ` ${norm(f.label)} `;
+      const myCity = norm(a.city ?? '');
+      // "Based in or willing to relocate to LA or NY?" -> if already in the named city, "yes".
+      if (/\b(based|located|living)\b.*\bor\b.*\brelocat/i.test(f.label) && myCity && label.includes(` ${myCity} `)) return 'yes';
+      return valueFor(purpose, a, { company });
+    }
+    case 'graduation_year': {
+      if (/\bmonth\b.*\byear\b|\byear\b.*\bmonth\b/i.test(f.label)) {
+        const end = (a as Profile).education?.[0]?.end ?? '';
+        const m = /^(\d{4})[-/](\d{1,2})/.exec(end.trim());
+        const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+        if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12) return `${months[Number(m[2]) - 1]} ${m[1]}`;
+      }
+      return valueFor(purpose, a, { company });
     }
     case 'previously_employed': {
       // Whether a past employer was this one's customer is not on a resume.
@@ -384,11 +409,21 @@ function adders(root: ParentNode, fields: FieldPlan[], p: Profile): NonNullable<
   const doc = (root as Node).nodeType === 9 ? (root as Document) : (root as Node).ownerDocument;
   if (doc && siteFor(doc)?.noBlocks) return [];
   const out: NonNullable<PagePlan['adders']> = [];
+  const bodyLower = ((root instanceof Document ? root.body?.textContent : (root as HTMLElement).textContent) ?? '').toLowerCase();
   for (const section of ['experience', 'education'] as Section[]) {
-    const have = (section === 'experience' ? p.experience : p.education)?.length ?? 0;
+    const entries = section === 'experience' ? p.experience : p.education;
+    const have = entries?.length ?? 0;
     const blocks = fields.filter((f) => f.entry != null && f.purpose?.startsWith(section === 'experience' ? 'exp_' : 'edu_'));
     const shown = blocks.length ? Math.max(...blocks.map((f) => f.entry!)) + 1 : 0;
     const want = Math.min(have, MAX_BLOCKS[section]);
+    // If no editable blocks are open yet, check whether the ATS already pre-parsed resume entries into read-only summary cards.
+    if (shown === 0 && have > 0) {
+      const firstKey = (section === 'experience' ? p.experience?.[0]?.company : p.education?.[0]?.school)?.trim().toLowerCase() ?? '';
+      if (firstKey.length >= 3 && bodyLower.includes(firstKey) && !!findAdder(root, section)) {
+        const editControls = (root instanceof Document ? root : (root as HTMLElement)).querySelectorAll('button[aria-label*="edit" i], button[aria-label*="delete" i], [data-test*="edit" i], [data-testid*="edit" i]');
+        if (editControls.length > 0) continue;
+      }
+    }
     if (want > shown && findAdder(root, section)) out.push({ section, missing: want - shown });
   }
   return out;
@@ -496,8 +531,9 @@ export function inFillQueue<T>(work: () => Promise<T>): Promise<T> {
 async function applyNow(root: ParentNode, items: FillItem[], opts: ApplyOptions, run: number): Promise<FillResult[]> {
   const fields = new Map(collectFields(root).map((f) => [f.id, f]));
   const doc = (root as Node).nodeType === 9 ? (root as Document) : (root as Node).ownerDocument;
-  // Some sites need time between fields to keep up (Workday re-renders after each one).
-  const pace = Math.max(opts.pace ?? 0, (doc && siteFor(doc)?.pace) || 0);
+  // Some sites need time between interactive portal widgets (Workday re-renders after dropdowns).
+  const explicitPace = opts.pace ?? 0;
+  const sitePace = (doc && siteFor(doc)?.pace) || 0;
   const user = doc ? watchUser(doc) : null;
   const out: FillResult[] = [];
   try {
@@ -610,7 +646,9 @@ async function applyNow(root: ParentNode, items: FillItem[], opts: ApplyOptions,
       opts.onProgress?.(res);
       // Filling moved the focus: back to the field the user was in.
       user?.giveBack();
-      if (pace) await wait(pace);
+      // Only apply site-level pace after interactive portal widgets (combobox, listbox); respect explicit caller pace.
+      const stepPace = f && (f.kind === 'combobox' || f.kind === 'listbox') ? Math.max(explicitPace, sitePace) : explicitPace;
+      if (stepPace) await wait(stepPace);
     }
   } finally {
     user?.stop();

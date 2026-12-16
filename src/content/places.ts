@@ -11,6 +11,7 @@ export const US_STATES: Record<string, string> = {
   NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania',
   RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah',
   VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming',
+  PR: 'Puerto Rico', GU: 'Guam', VI: 'U.S. Virgin Islands', AS: 'American Samoa', MP: 'Northern Mariana Islands',
 };
 
 export const CA_PROVINCES: Record<string, string> = {
@@ -30,23 +31,23 @@ export const stateName = (s: string) => {
   return US_STATES[up] ?? CA_PROVINCES[up] ?? s.trim();
 };
 
-// Countries a form may name, each with its other names and its people's word.
+// Countries a form may name, each with its other names, ISO-2 code, and its people's word.
 const COUNTRIES: [string, string[]][] = [
-  ['United States', ['united states of america', 'usa', 'u s a', 'u s', 'america', 'american']],
-  ['Canada', ['canadian']], ['Mexico', ['mexican']], ['United Kingdom', ['uk', 'u k', 'great britain', 'britain', 'british', 'england']],
-  ['Ireland', ['irish']], ['Germany', ['german']], ['France', ['french']], ['Spain', ['spanish']], ['Portugal', ['portuguese']],
-  ['Italy', ['italian']], ['Netherlands', ['the netherlands', 'holland', 'dutch']], ['Belgium', ['belgian']], ['Switzerland', ['swiss']],
-  ['Austria', ['austrian']], ['Sweden', ['swedish']], ['Norway', ['norwegian']], ['Denmark', ['danish']], ['Finland', ['finnish']],
-  ['Poland', ['polish']], ['Czech Republic', ['czechia', 'czech']], ['Romania', ['romanian']], ['Bulgaria', ['bulgarian']],
-  ['Greece', ['greek']], ['Turkey', ['turkish', 'turkiye']], ['Israel', ['israeli']], ['United Arab Emirates', ['uae', 'emirati']],
-  ['Saudi Arabia', ['saudi']], ['India', ['indian']], ['Pakistan', ['pakistani']], ['Bangladesh', ['bangladeshi']],
-  ['China', ['chinese']], ['Hong Kong', []], ['Taiwan', ['taiwanese']], ['Japan', ['japanese']], ['South Korea', ['korea', 'korean']],
-  ['Singapore', ['singaporean']], ['Malaysia', ['malaysian']], ['Indonesia', ['indonesian']], ['Philippines', ['filipino']],
-  ['Vietnam', ['vietnamese']], ['Thailand', ['thai']], ['Australia', ['australian']], ['New Zealand', ['new zealander', 'kiwi']],
-  ['Brazil', ['brazilian']], ['Argentina', ['argentine', 'argentinian']], ['Chile', ['chilean']], ['Colombia', ['colombian']],
-  ['Peru', ['peruvian']], ['South Africa', ['south african']], ['Nigeria', ['nigerian']], ['Kenya', ['kenyan']], ['Egypt', ['egyptian']],
-  ['Ukraine', ['ukrainian']], ['Estonia', ['estonian']], ['Lithuania', ['lithuanian']], ['Latvia', ['latvian']], ['Serbia', ['serbian']],
-  ['Croatia', ['croatian']], ['Hungary', ['hungarian']], ['Luxembourg', []],
+  ['United States', ['united states of america', 'usa', 'u s a', 'u s', 'us', 'america', 'american']],
+  ['Canada', ['ca', 'canadian']], ['Mexico', ['mx', 'mexican']], ['United Kingdom', ['uk', 'gb', 'u k', 'great britain', 'britain', 'british', 'england']],
+  ['Ireland', ['ie', 'irish']], ['Germany', ['de', 'german']], ['France', ['fr', 'french']], ['Spain', ['es', 'spanish']], ['Portugal', ['pt', 'portuguese']],
+  ['Italy', ['it', 'italian']], ['Netherlands', ['nl', 'the netherlands', 'holland', 'dutch']], ['Belgium', ['be', 'belgian']], ['Switzerland', ['ch', 'swiss']],
+  ['Austria', ['at', 'austrian']], ['Sweden', ['se', 'swedish']], ['Norway', ['no', 'norwegian']], ['Denmark', ['dk', 'danish']], ['Finland', ['fi', 'finnish']],
+  ['Poland', ['pl', 'polish']], ['Czech Republic', ['cz', 'czechia', 'czech']], ['Romania', ['ro', 'romanian']], ['Bulgaria', ['bg', 'bulgarian']],
+  ['Greece', ['gr', 'greek']], ['Turkey', ['tr', 'turkish', 'turkiye']], ['Israel', ['il', 'israeli']], ['United Arab Emirates', ['ae', 'uae', 'emirati']],
+  ['Saudi Arabia', ['sa', 'saudi']], ['India', ['in', 'indian']], ['Pakistan', ['pk', 'pakistani']], ['Bangladesh', ['bd', 'bangladeshi']],
+  ['China', ['cn', 'chinese']], ['Hong Kong', ['hk']], ['Taiwan', ['tw', 'taiwanese']], ['Japan', ['jp', 'japanese']], ['South Korea', ['kr', 'korea', 'korean']],
+  ['Singapore', ['sg', 'singaporean']], ['Malaysia', ['my', 'malaysian']], ['Indonesia', ['id', 'indonesian']], ['Philippines', ['ph', 'filipino']],
+  ['Vietnam', ['vn', 'vietnamese']], ['Thailand', ['th', 'thai']], ['Australia', ['au', 'australian']], ['New Zealand', ['nz', 'new zealander', 'kiwi']],
+  ['Brazil', ['br', 'brazilian']], ['Argentina', ['ar', 'argentine', 'argentinian']], ['Chile', ['cl', 'chilean']], ['Colombia', ['co', 'colombian']],
+  ['Peru', ['pe', 'peruvian']], ['South Africa', ['za', 'south african']], ['Nigeria', ['ng', 'nigerian']], ['Kenya', ['ke', 'kenyan']], ['Egypt', ['eg', 'egyptian']],
+  ['Ukraine', ['ua', 'ukrainian']], ['Estonia', ['ee', 'estonian']], ['Lithuania', ['lt', 'lithuanian']], ['Latvia', ['lv', 'latvian']], ['Serbia', ['rs', 'serbian']],
+  ['Croatia', ['hr', 'croatian']], ['Hungary', ['hu', 'hungarian']], ['Luxembourg', ['lu']],
 ];
 
 /** The country a name stands for ("USA", "American", "uk"), or '' when Wera does not know it. */
@@ -83,7 +84,8 @@ export function countryIn(question: string): string {
   const text = ` ${norm(question)} `;
   for (const [c, other] of COUNTRIES) {
     for (const name of [norm(c), ...other]) {
-      if (name === 'us' || name === 'u s') continue;
+      // Skip 2-letter ISO codes in prose ("in", "no", "at", "be", "it", "us", "my", "co", "or", etc.) except "uk".
+      if ((name.length <= 2 && name !== 'uk') || name === 'u s') continue;
       if (text.includes(` ${name} `)) found.add(c);
     }
   }

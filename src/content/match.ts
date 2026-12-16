@@ -15,6 +15,13 @@ const MEANINGS: Partial<Record<FieldPurpose, [RegExp, RegExp][]>> = {
     [/^(female|woman|f)$/, /^(female|woman|women|cis ?(gender )?(female|woman))\b|\bshe ?\/ ?her/],
     [/non.?binary|genderqueer|gender non/, /non.?binary|genderqueer|gender ?non|gender ?fluid|gender ?expansive/],
   ],
+  pronouns: [
+    [/\bhe\s*\/\s*they\b/, /\bhe\s*\/\s*they\b/],
+    [/\bshe\s*\/\s*they\b/, /\bshe\s*\/\s*they\b/],
+    [/\bhe\s*\/\s*him\b/, /\bhe\s*\/\s*him(?:\s*\/\s*his)?\b/],
+    [/\bshe\s*\/\s*her\b/, /\bshe\s*\/\s*her(?:\s*\/\s*hers)?\b/],
+    [/\bthey\s*\/\s*them\b/, /\bthey\s*\/\s*them(?:\s*\/\s*theirs)?\b/],
+  ],
   sexual_orientation: [
     [/heterosexual|straight/, /heterosexual|straight/],
     [/gay|lesbian|homosexual/, /gay|lesbian|homosexual/],
@@ -25,8 +32,8 @@ const MEANINGS: Partial<Record<FieldPurpose, [RegExp, RegExp][]>> = {
   ],
   race: [
     [/black|african/, /black|african american/],
-    [/^white/, /^white|caucasian/],
-    [/^asian/, /^asian/],
+    [/^white/, /^(?:(?:non[- ]?hispanic|not hispanic or latino)[^a-z]+)?(?:white|caucasian)\b/],
+    [/^asian/, /^(?:(?:non[- ]?hispanic|not hispanic or latino)[^a-z]+)?asian\b/],
     [/american indian|alaska/, /american indian|alaska(n)? native|native american|indigenous/],
     [/hawaiian|pacific/, /hawaiian|pacific islander/],
     [/two or more|multi/, /two or more|multi.?racial|multiple races|mixed/],
@@ -36,12 +43,33 @@ const MEANINGS: Partial<Record<FieldPurpose, [RegExp, RegExp][]>> = {
     [/^no\b|do not have|don.?t have/, /^no\b|do not have|don.?t have|not have a disab/],
     [/^yes\b|have a disab/, /^yes\b|i have a disab|have (or have )?had a disab/],
   ],
+  phone_type: [
+    [/mobile|cell|wireless/, /\b(mobile|cell(ular)?|wireless|personal)\b/],
+    [/home|landline/, /\b(home|landline|residential)\b/],
+    [/work|office|business/, /\b(work|office|business)\b/],
+  ],
+  work_preference: [
+    [/remote|wfh|work from home|telecommute/, /\b(remote|work from home|wfh|telecommute)\b/],
+    [/hybrid|flexible/, /\b(hybrid|flexible|partially remote)\b/],
+    [/on.?site|in.?office|in.?person/, /\b(on[- ]?site|in[- ]?office|in[- ]?person)\b/],
+  ],
+  notice_period: [
+    [/immediate|asap|\bnow\b|\b0\s*(week|day|month)/, /\b(immediate(ly)?|asap|now|0\s*(week|day|month))\b/],
+    [/\b(2|two)\s*weeks?\b|\b14\s*days?\b/, /\b(2|two)\s*weeks?\b|\b14\s*days?\b|\b15\s*[-–]\s*30\s*days?\b/],
+    [/\b(1|one)\s*month\b|\b(4|four)\s*weeks?\b|\b30\s*days?\b/, /\b(1|one)\s*month\b|\b(4|four)\s*weeks?\b|\b30\s*days?\b/],
+  ],
+  security_clearance: [
+    [/^(none|no|n\/a)$|no clearance/, /^(none|no|no clearance|not applicable)\b/],
+    [/ts\s*\/?\s*sci|top secret.*sci/, /ts\s*\/?\s*sci|top secret.*sci/],
+    [/top secret/, /top secret|^yes\b/],
+    [/\bsecret\b/, /\bsecret\b|^yes\b/],
+  ],
 };
 
 const LEVELS: [string, RegExp][] = [
   ['doctorate', /\b(ph\.? ?d|doctor|doctorate|doctoral|d\.?phil|ed\.?d|j\.?d|m\.?d|pharm\.?d|d\.?d\.?s)\b/],
-  ['master', /\b(master|masters|m\.? ?s\.?(?:c|e|w)?|m\.? ?a|mba|m\.?eng|meng|m\.?e\.|msn|mph|mfa|m\.?p\.?a|m\.?p\.?p|m\.?arch|m\.?com|ll\.?m|graduate degree)\b/],
-  ['bachelor', /\b(bachelor|bachelors|b\.? ?s\.?(?:c|e)?|b\.? ?a|bba|b\.?eng|beng|b\.?e\.|bsn|b\.?tech|b\.?arch|b\.?com|ll\.?b|undergraduate|4.year)\b/],
+  ['master', /\b(master|masters|m\.? ?s\.?(?:c|e|w)?|m\.? ?a|mba|m\.?eng|meng|m\.?e(?=\.|\s|$)|msn|mph|mfa|m\.?p\.?a|m\.?p\.?p|m\.?arch|m\.?com|ll\.?m|post-?grad(?:uate)?|graduate(?: degree)?)\b/],
+  ['bachelor', /\b(bachelor|bachelors|b\.? ?s\.?(?:c|e)?|b\.? ?a|bba|b\.?eng|beng|b\.?e(?=\.|\s|$)|bsn|b\.?tech|b\.?arch|b\.?com|ll\.?b|undergraduate|4.year)\b/],
   ['associate', /\b(associate|associates|a\.a\.s\.?|aas|a\.s\.?|a\.a\.?|adn|2.year)\b/],
   ['high_school', /high school|secondary|ged|diploma/],
 ];
@@ -99,9 +127,15 @@ function monthOf(s: string): number {
   return i + 1;
 }
 
+const WORD_NUMS: Record<string, string> = {
+  zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5',
+  six: '6', seven: '7', eight: '8', nine: '9', ten: '10',
+};
+
 function parseNums(text: string): number[] {
+  const expanded = text.replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten)\b/gi, (w) => WORD_NUMS[w.toLowerCase()] ?? w);
   const out: number[] = [];
-  for (const m of text.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(k)?/gi)) {
+  for (const m of expanded.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(k)?/gi)) {
     const n = Number(m[1]!.replace(/,/g, '')) * (m[2] ? 1000 : 1);
     if (Number.isFinite(n)) out.push(n);
   }
@@ -109,8 +143,10 @@ function parseNums(text: string): number[] {
 }
 
 /** The option whose range ("3-5 years", "5+", "$120,000 - $150,000", "Less than 1 year") holds the number in value. */
-function rangeOption(options: Option[], value: string): Option | null {
-  const n = parseNums(value)[0] ?? NaN;
+function rangeOption(options: Option[], value: string, purpose: FieldPurpose | null = null): Option | null {
+  const isGpa = purpose === 'gpa' || purpose === 'edu_gpa';
+  const stripScale = (s: string) => (isGpa ? s.replace(/\s*\/\s*\d+(?:\.\d+)?/g, '') : s);
+  const n = parseNums(stripScale(value))[0] ?? NaN;
   if (!Number.isFinite(n)) return null;
   // No years: the option that says so ("None - I am a new grad.") before a "0 - 1 years" range (#306).
   if (n === 0) {
@@ -121,13 +157,23 @@ function rangeOption(options: Option[], value: string): Option | null {
   let lowerHi = -Infinity;
   let bestPlus: Option | null = null;
   let bestPlusFloor = -Infinity;
+  let anyNumeric = false;
   for (const o of options) {
-    const t = o.label.toLowerCase();
+    const t = stripScale(o.label.toLowerCase());
     const nums = parseNums(t);
     if (!nums.length) continue;
-    if (/less than|under|fewer than|<|up to/.test(t) && n < nums[0]!) return o;
-    if (/\+|or more|more than|over|above|at least|>|plus/.test(t) && nums.length === 1 && n >= nums[0]!) {
-      if (nums[0]! > bestPlusFloor) {
+    anyNumeric = true;
+    if (/less than|under|fewer than|</.test(t) && n < nums[0]!) return o;
+    if (/up to|or less|at most/.test(t) && n <= nums[0]!) return o;
+    if (/more than|over|above|>/.test(t) && nums.length === 1) {
+      if (n > nums[0]! && nums[0]! > bestPlusFloor) {
+        bestPlusFloor = nums[0]!;
+        bestPlus = o;
+      }
+      continue;
+    }
+    if (/\+|or more|at least|plus/.test(t) && nums.length === 1) {
+      if (n >= nums[0]! && nums[0]! > bestPlusFloor) {
         bestPlusFloor = nums[0]!;
         bestPlus = o;
       }
@@ -139,7 +185,7 @@ function rangeOption(options: Option[], value: string): Option | null {
         lowerHi = nums[1]!;
         lower = o;
       }
-    } else if (nums.length === 1 && !/less|under|more|over|\+/.test(t)) {
+    } else if (nums.length === 1 && !/less|under|more|over|up to|at most|\+/.test(t)) {
       if (n === nums[0]) return o;
       if (nums[0]! < n && nums[0]! > lowerHi) {
         lowerHi = nums[0]!;
@@ -148,16 +194,36 @@ function rangeOption(options: Option[], value: string): Option | null {
     }
   }
   // Highest matching open-ended threshold ("5+" beats "1+" for n=5), else nearest lower range.
-  return bestPlus ?? lower;
+  if (bestPlus || lower) return bestPlus ?? lower;
+  // Seniority-tier fallback for years_experience when the dropdown has no numeric ranges.
+  if (!anyNumeric && purpose === 'years_experience') {
+    const tier = n <= 1 ? /\b(entry|junior|new grad|intern)\b/i : n <= 5 ? /\b(mid[- ]?level|intermediate|associate)\b/i : /\b(senior|lead|principal|staff)\b/i;
+    return options.find((o) => tier.test(o.label)) ?? null;
+  }
+  return null;
 }
 
-/** The option for the same place: its city first, then the state by code or name ("Dallas, TX" is "Dallas, Texas, United States"). */
+/** The option for the same place: its city first, then the state/province/country by code or name ("Dallas, TX" is "Dallas, Texas, United States"). */
 function samePlace(real: Option[], value: string): Option | null {
-  const [city = '', state = ''] = value.split(',').map((p) => p.trim());
+  const parts = value.split(',').map((p) => p.trim()).filter(Boolean);
+  const city = parts[0] ?? '';
   if (!city) return null;
   const c = norm(city);
-  const code = state.toUpperCase();
-  const names = [norm(state), US_STATES[code] ? norm(US_STATES[code]) : '', code.length === 2 ? code.toLowerCase() : ''].filter(Boolean);
+  const regionNames = new Set<string>();
+  for (const part of parts.slice(1)) {
+    const pNorm = norm(part);
+    if (!pNorm) continue;
+    regionNames.add(pNorm);
+    const up = part.toUpperCase();
+    if (US_STATES[up]) regionNames.add(norm(US_STATES[up]!));
+    if (CA_PROVINCES[up]) regionNames.add(norm(CA_PROVINCES[up]!));
+    // Bidirectional: full US state / Canadian province name -> 2-letter code.
+    for (const [abbr, full] of [...Object.entries(US_STATES), ...Object.entries(CA_PROVINCES)]) {
+      if (norm(full) === pNorm) regionNames.add(abbr.toLowerCase());
+    }
+    for (const alias of countryAliases(part)) regionNames.add(alias);
+  }
+  const names = [...regionNames];
   const inCity = real.filter((o) => norm(o.label) === c || norm(o.label).startsWith(`${c} `));
   if (!names.length) return inCity[0] ?? null;
   return inCity.find((o) => {
@@ -172,11 +238,17 @@ function samePlace(real: Option[], value: string): Option | null {
  * "Street" read the same, so the street's name settles nothing.
  */
 function sameAddress(real: Option[], value: string): Option | null {
-  const [street = '', town = ''] = value.split(',').map((p) => p.trim());
+  const parts = value.split(',').map((p) => p.trim()).filter(Boolean);
+  const street = parts[0] ?? '';
   const house = /^\d+\b/.exec(street)?.[0];
   if (!house) return samePlace(real, value);
-  const t = norm(town);
-  return t ? real.find((o) => norm(o.label).startsWith(`${house} `) && ` ${norm(o.label)} `.includes(` ${t} `)) ?? null : null;
+  // Skip apartment/unit parts ("123 Main St, Apt 4, Arlington, TX") to find the city token.
+  const towns = parts.slice(1).map((p) => norm(p)).filter((t) => t.length >= 2 && !/^(apt|unit|ste|suite|fl|floor|#)\b/.test(t) && !/^\d{5}/.test(t));
+  if (!towns.length) return null;
+  return real.find((o) => {
+    const ol = norm(o.label);
+    return ol.startsWith(`${house} `) && towns.some((t) => ` ${ol} `.includes(` ${t} `));
+  }) ?? null;
 }
 
 // Lists of names (schools, majors, employers) word the same name differently: "The University of Texas at Dallas".
@@ -225,18 +297,45 @@ export function schoolFullName(name: string): string {
   return SCHOOL_NAMES.find(([re]) => re.test(key))?.[1] ?? name;
 }
 
+export const FIELD_ALIASES: [string, string[]][] = [
+  ['computer science', ['cs', 'comp sci', 'computing', 'computer sciences', 'computer and information science', 'computer and information sciences']],
+  ['computer engineering', ['ce', 'comp eng']],
+  ['software engineering', ['swe', 'software development']],
+  ['electrical engineering', ['ee']],
+  ['mechanical engineering', ['me']],
+  ['data science', ['ds', 'data analytics']],
+  ['machine learning', ['ml']],
+  ['artificial intelligence', ['ai']],
+  ['information technology', ['it', 'information systems', 'mis']],
+  ['business administration', ['mba', 'bba', 'business']],
+  ['mathematics', ['math', 'applied mathematics', 'applied math']],
+];
+
+export function expandMajor(raw: string): string[] {
+  const n = norm(raw);
+  if (!n) return [];
+  const out = new Set([n]);
+  for (const [canon, alts] of FIELD_ALIASES) {
+    if (n === canon || alts.includes(n) || n.includes(canon)) {
+      out.add(canon);
+      for (const a of alts) out.add(a);
+    }
+  }
+  return [...out];
+}
+
 const PROPER = new Set<FieldPurpose>(['school', 'edu_school', 'major', 'edu_major', 'current_company', 'exp_company']);
 const FILLER = new Set(['the', 'of', 'at', 'in', 'and', 'for', 'a', 'an', 'university', 'college', 'school', 'institute', 'inc', 'llc', 'ltd', 'co', 'corp', 'corporation', 'company', 'main', 'campus']);
 const KIND_WORDS = new Set(['university', 'college', 'institute', 'school']);
 const foldWord = (w: string) => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
 const nameWords = (s: string) => {
-  // Preserve "A&M" -> "am", "A&T" -> "at", expand "St." -> "saint", "Mt." -> "mount", and strip trailing ", TX" state codes.
+  // Preserve "A&M" -> "am", "A&T" -> "at", expand "St." -> "saint", "Mt." -> "mount", strip trailing ", TX" state codes, and deduplicate repeated city suffixes.
   const pre = s
     .replace(/,\s*[A-Z]{2}\s*$/g, '')
     .replace(/\b([a-z])\s*&\s*([a-z])\b/gi, '$1$2')
     .replace(/\bst\.?\s+/gi, 'saint ')
     .replace(/\bmt\.?\s+/gi, 'mount ');
-  return norm(pre).replace(/\+/g, ' ').split(' ').filter((w) => w.length > 1 && !FILLER.has(w)).map(foldWord);
+  return [...new Set(norm(pre).replace(/\+/g, ' ').split(' ').filter((w) => w.length > 1 && !FILLER.has(w)).map(foldWord))];
 };
 
 /** Whether a field takes a proper name (school, subject, employer) that must match exactly. */
@@ -285,7 +384,7 @@ function meaningOption(real: Option[], value: string, purpose: FieldPurpose | nu
   let answers = real.filter((o) => !DECLINE.test(o.label));
   const rules = purpose ? MEANINGS[purpose] : undefined;
   // "I am a protected veteran" is never "I am not a protected veteran".
-  if (rules && !NEGATED.test(norm(value))) answers = answers.filter((o) => !NEGATED.test(norm(o.label)) || purpose === 'race' || purpose === 'gender');
+  if (rules && !NEGATED.test(norm(value)) && !/^(none|n a)$/.test(norm(value))) answers = answers.filter((o) => !NEGATED.test(norm(o.label)) || purpose === 'race' || purpose === 'gender');
   if (rules) {
     for (const [isValue, isOption] of rules) {
       if (!isValue.test(v)) continue;
@@ -302,7 +401,7 @@ function meaningOption(real: Option[], value: string, purpose: FieldPurpose | nu
     }
   }
   // Numbers in ranges first: "6" years is not June, whatever "1 - 4 years" looks like as a month (#306).
-  if (purpose === 'years_experience' || purpose === 'gpa' || purpose === 'edu_gpa' || purpose === 'salary_expectation') return rangeOption(answers, value);
+  if (purpose === 'years_experience' || purpose === 'gpa' || purpose === 'edu_gpa' || purpose === 'salary_expectation') return rangeOption(answers, value, purpose);
   const month = monthOf(value);
   if (month && answers.some((o) => monthOf(o.label) || monthOf(o.value))) {
     return answers.find((o) => monthOf(o.label) === month || monthOf(o.value) === month) ?? null;
@@ -377,15 +476,15 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
   }
   if (purpose === 'veteran') return veteranOption(real, value);
   const v = norm(value);
-  if (v === 'decline') return real.find((o) => DECLINE.test(o.label)) ?? null;
+  if (v === 'decline' || (purpose && SELF_ID.has(purpose) && DECLINE.test(value))) return real.find((o) => DECLINE.test(o.label)) ?? null;
   if (v === 'yes' || v === 'no') {
+    const answers = real.filter((o) => !DECLINE.test(o.label));
     const wordRe = v === 'yes' ? YES_OPTION : NO_OPTION;
-    const direct = real.filter((o) => wordRe.test(norm(o.label)));
+    const direct = answers.filter((o) => wordRe.test(norm(o.label)));
     // Several ways of saying yes ("Yes, I live nearby", "Yes, I would relocate"): which one takes more than a yes.
     if (direct.length > 1) return null;
     if (direct[0]) return direct[0];
     // "I am authorized..." / "I am not authorized...": the one without a negation means yes.
-    const answers = real.filter((o) => !DECLINE.test(o.label));
     if (answers.length === 2) {
       const neg = answers.map((o) => NEGATED.test(norm(o.label)));
       if (neg[0] !== neg[1]) return answers[neg.indexOf(v === 'no')] ?? null;
@@ -421,6 +520,13 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
     for (const [abbr, name] of [...Object.entries(US_STATES), ...Object.entries(CA_PROVINCES)]) {
       if (norm(name) === v) wanted.add(abbr.toLowerCase());
     }
+    // Match exact state label, option value, or dash/parenthetical segments ("VA - Virginia", "Virginia (VA)") without matching "WV - West Virginia" for "VA".
+    const stateHit = real.find((o) => {
+      if (wanted.has(norm(o.label)) || wanted.has(norm(o.value))) return true;
+      const parts = o.label.split(/\s*[-–—|()\/]+\s*/).map((p) => norm(p)).filter(Boolean);
+      return parts.some((p) => wanted.has(p));
+    });
+    if (stateHit) return stateHit;
   }
   // A number of years or a GPA is matched by what the option says: its value may be its position ("3" is the fourth option, #306).
   const byLabel = purpose === 'years_experience' || purpose === 'gpa' || purpose === 'edu_gpa' || purpose === 'salary_expectation';
@@ -433,6 +539,23 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
   }
   const meant = meaningOption(real, value, purpose);
   if (meant) return meant;
+  if (purpose === 'major' || purpose === 'edu_major') {
+    const directMajor = sameName(real, value, 0);
+    if (directMajor) return directMajor;
+    for (const alt of expandMajor(value)) {
+      if (alt === v) continue;
+      const hit = real.find((o) => norm(o.label) === alt) ?? sameName(real, alt, 0);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (purpose === 'school' || purpose === 'edu_school') {
+    const hit = sameName(real, value, 0);
+    if (hit) return hit;
+    // Reverse alias check: full name ("University of Texas at Arlington") vs short option ("UT Arlington").
+    const fullWant = norm(schoolFullName(value));
+    return real.find((o) => norm(schoolFullName(o.label)) === fullWant) ?? null;
+  }
   if (purpose && PROPER.has(purpose)) return sameName(real, value, 0);
   // Self-identification is what the person said or nothing: "Asian" never becomes "East Asian".
   if (purpose && SELF_ID.has(purpose)) return null;
@@ -445,12 +568,14 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
   );
 }
 
-/** Semantic families for "How did you hear about this job?" so "Company Site" matches "Career Page", etc. */
-const HOW_HEARD_FAMILIES: { id: string; match: RegExp; prefer?: RegExp }[] = [
+/** Semantic families for "How did you hear about this job?" so "Company Site" matches "Career Page", "<Company> Website", etc. */
+const REFERRAL_TRAP = /\b(know someone|referred|referral|employee|friend|colleague|word of mouth)\b/i;
+const HOW_HEARD_FAMILIES: { id: string; match: RegExp; prefer?: RegExp; exclude?: RegExp }[] = [
   {
     id: 'company_site',
-    match: /\b(company|corporate|employer|our|official)\b.{0,20}\b(web ?site|site|careers?|page|portal)\b|\bcareers? (page|site|portal|web ?site)\b|^web ?site$|^company$|^direct$/i,
-    prefer: /\b(company|careers?) (web ?site|site|page|portal)\b/i,
+    match: /\b(company|corporate|employer|our|official)\b.{0,20}\b(web ?site|site|careers?|page|portal)\b|\bcareers? (page|site|portal|web ?site)\b|\bdirect(ly)?( apply| application)?\b|^[a-z0-9][a-z0-9 &'.-]{1,30} (web ?site|careers?( page| site)?)$|^web ?site$|^careers?$|^company$/i,
+    prefer: /\b(company|corporate|careers?) (web ?site|site|page|portal)\b/i,
+    exclude: REFERRAL_TRAP,
   },
   {
     id: 'linkedin',
@@ -467,7 +592,7 @@ const HOW_HEARD_FAMILIES: { id: string; match: RegExp; prefer?: RegExp }[] = [
   },
   {
     id: 'referral',
-    match: /\b(referral|referred|employee referral|friend|colleague|word of mouth)\b/i,
+    match: /\b(referral|referred|employee referral|friend|colleague|word of mouth|know someone)\b/i,
   },
   {
     id: 'recruiter',
@@ -484,9 +609,9 @@ function howHeardOption(real: Option[], value: string): Option | null {
   // Exact match always wins first.
   const exact = real.find((o) => norm(o.label) === v || norm(o.value) === v);
   if (exact) return exact;
-  const fam = HOW_HEARD_FAMILIES.find((f) => f.match.test(value));
+  const fam = HOW_HEARD_FAMILIES.find((f) => f.match.test(value) && (!f.exclude || !f.exclude.test(value)));
   if (fam) {
-    const candidates = real.filter((o) => fam.match.test(o.label));
+    const candidates = real.filter((o) => fam.match.test(o.label) && (!fam.exclude || !fam.exclude.test(o.label)));
     if (candidates.length) {
       if (fam.prefer) {
         const preferred = candidates.find((o) => fam.prefer!.test(o.label));
@@ -499,6 +624,11 @@ function howHeardOption(real: Option[], value: string): Option | null {
       const social = real.find((o) => /\bsocial media\b|\bsocial network\b/i.test(o.label));
       if (social) return social;
     }
+    // Company site / job board -> Online / Internet fallback before "Other".
+    if (fam.id === 'company_site' || fam.id === 'job_board') {
+      const online = real.find((o) => /\b(online|internet|web search|search engine)\b/i.test(o.label) && !REFERRAL_TRAP.test(o.label));
+      if (online) return online;
+    }
   }
   // If the specific source (e.g. "Wera" or "Company Website") is absent, prefer "Other" over leaving blank.
   return real.find((o) => /^other\b/i.test(o.label.trim())) ?? null;
@@ -506,17 +636,25 @@ function howHeardOption(real: Option[], value: string): Option | null {
 
 /**
  * Matches a phone country-code dropdown option without ever picking a wrong
- * NANP territory like "American Samoa +1" when the user wants United States (+1).
+ * NANP territory like "American Samoa +1" when the user wants United States (+1),
+ * and without switching Canadian +1 numbers to United States.
  */
 function phoneCodeOption(real: Option[], value: string, wanted: Set<string>): Option | null {
   const rawTrim = value.trim();
-  const v = norm(rawTrim);
-  const rawPlus = /^\+\d{1,4}$/.test(rawTrim) ? rawTrim : '';
+  const plusMatch = /\+\d{1,4}\b/.exec(rawTrim);
+  const rawPlus = plusMatch?.[0] ?? '';
+  const namePart = rawTrim.replace(/\+\d{1,4}\b/, '').trim();
+  const v = norm(namePart || rawTrim);
   const plusCodes = new Set<string>();
   if (rawPlus) plusCodes.add(rawPlus);
+  if (namePart) {
+    wanted.add(v);
+    if (US_NAMES.includes(v)) US_NAMES.forEach((n) => wanted.add(norm(n)));
+    for (const alias of countryAliases(namePart)) wanted.add(alias);
+  }
   if (US_NAMES.includes(v)) plusCodes.add('+1');
-  // Bare "+1" with no country name defaults to United States rather than alphabetical "American Samoa +1".
-  if (rawPlus === '+1') US_NAMES.forEach((n) => wanted.add(norm(n)));
+  // Bare "+1" with NO country name defaults to United States rather than alphabetical "American Samoa +1".
+  if (rawPlus === '+1' && !namePart) US_NAMES.forEach((n) => wanted.add(norm(n)));
 
   const names = [...wanted].filter((w) => !/^\+?\d{1,4}$/.test(w) && w.length >= 2);
   const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -561,7 +699,11 @@ export function searchText(value: string, purpose: FieldPurpose | null): string 
   const v = norm(value);
   if (v === 'decline') return '';
   if (v === 'yes' || v === 'no') return v === 'yes' ? 'Yes' : 'No';
-  if (purpose === 'state' && US_STATES[value.trim().toUpperCase()]) return US_STATES[value.trim().toUpperCase()]!;
+  if (purpose === 'state') {
+    const up = value.trim().toUpperCase();
+    if (US_STATES[up]) return US_STATES[up]!;
+    if (CA_PROVINCES[up]) return CA_PROVINCES[up]!;
+  }
   // Place searches find "Dallas" more often than "Dallas, TX".
   if (purpose === 'location' || purpose === 'city') return value.split(',')[0]!.trim();
   if ((purpose === 'country' || purpose === 'phone_code') && US_NAMES.includes(v)) return 'United States';

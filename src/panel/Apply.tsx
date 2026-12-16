@@ -86,11 +86,21 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
         )}
       </div>
       <ParseDiff rows={a.rows} onFix={(list) => void Promise.all(list.map((r) => a.fillOne(r, r.value)))} />
-      {total > 0 && <Completion rows={a.rows} open={done} onUndo={(id) => void a.undo([id])} onNever={(r, on) => void a.setNever(r, on)} />}
       {a.phase === 'idle' && !a.plan && (
         <p className="text-center text-[11px] text-faint">Fills your details, attaches your resume and drafts the open questions. You review and submit.</p>
       )}
-      {a.error && <Notice tone="bad">{a.error}</Notice>}
+      {a.error && (
+        <Notice tone="bad">
+          <div className="flex items-center justify-between gap-2">
+            <span>{a.error}</span>
+            {a.signedOut ? (
+              <Button className="shrink-0 px-2 py-1" onClick={() => void chrome.runtime.sendMessage({ type: 'wera:sign-out' }).catch(() => {})}>Sign in again</Button>
+            ) : (
+              <Button className="shrink-0 px-2 py-1" onClick={() => void a.autofill()}>Retry</Button>
+            )}
+          </div>
+        </Notice>
+      )}
       {a.warnings.length > 0 && (
         <Notice tone="warn">
           <ul className="space-y-1">{a.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
@@ -120,6 +130,7 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
       {a.phase === 'final' && a.plan?.next?.final && (
         <p className="text-[11px] text-muted">Last page: check everything, then press <b className="text-text">{a.plan.next.label}</b> on the site yourself.</p>
       )}
+      {total > 0 && <Completion rows={a.rows} open={done} onUndo={(id) => void a.undo([id])} onNever={(r, on) => void a.setNever(r, on)} />}
 
       {a.corrections.length > 0 && (
         <div className="anim-rise space-y-1.5">
@@ -137,10 +148,11 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
 
       <Docs api={api} page={page} a={a} />
 
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <a href={api.dashboardUrl('/profile#application')} target="_blank" rel="noreferrer" className="text-[11px] text-faint hover:text-text hover:underline">
           Your details and saved answers
         </a>
+        <span className="text-[11px] text-faint" title="Type /wera in any box or press Alt+Shift+I to quick-insert any detail">Tip: type /wera</span>
         {a.plan && !reporting && (
           <button type="button" onClick={() => setReporting(true)} className="ml-auto inline-flex items-center gap-1 text-[11px] text-faint hover:text-text">
             <Flag className="size-3" /> Report a problem
@@ -217,6 +229,7 @@ function NeedRow({ r, onUse }: { r: Row; onUse: (value: string) => void }) {
           {rowLabel(r)}{r.required && <span className="text-bad"> *</span>}
         </button>
         {guess && !choices && <Button className="px-2 py-1" onClick={() => onUse(r.value)}>Use</Button>}
+        {!guess && r.status === 'review' && r.value && <Button className="px-2 py-1" title="Try filling this field again" onClick={() => onUse(r.value)}>Retry</Button>}
       </div>
       <p className={clsx('mt-0.5 line-clamp-2 text-[11px]', r.drafted || r.chosen ? 'text-accent-2' : 'text-muted')}>{why}</p>
       {choices && (
@@ -238,6 +251,7 @@ function NeedRow({ r, onUse }: { r: Row; onUse: (value: string) => void }) {
 function Docs({ api, page, a }: { api: WeraApi; page: PanelPageState; a: ReturnType<typeof useAutofill> }) {
   const [writing, setWriting] = useState(false);
   const [tailoring, setTailoring] = useState(false);
+  const [insertingResume, setInsertingResume] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [tailored, setTailored] = useState(0);
   const job = page.job;
@@ -257,16 +271,22 @@ function Docs({ api, page, a }: { api: WeraApi; page: PanelPageState; a: ReturnT
               <p className="mt-0.5 text-[11px] text-muted">Fit <span className="font-mono font-semibold text-text">{chosen.fit_score.after}</span></p>
             )}
           </div>
-          {a.resume?.kind === 'tailored' ? (
-            <a href={api.dashboardUrl(job ? `/jobs/${job.id}` : '/profile/resume')} target="_blank" rel="noreferrer" className="text-[11px] font-medium text-accent hover:underline">Edit</a>
-          ) : (
-            <Button className="px-2 py-1" busy={tailoring} title="Write a copy of your resume for this job" onClick={() => {
-              setTailoring(true);
-              void a.tailor().then((ok) => ok && setTailored((n) => n + 1)).finally(() => setTailoring(false));
-            }}>
-              {!tailoring && <Sparkles className="size-3.5" />} Tailor
-            </Button>
-          )}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button className="px-2 py-1" busy={insertingResume} disabled={a.busy} title="Attach only your resume to this form" onClick={() => {
+              setInsertingResume(true);
+              void a.insertResume().finally(() => setInsertingResume(false));
+            }}>Insert</Button>
+            {a.resume?.kind === 'tailored' ? (
+              <a href={api.dashboardUrl(job ? `/jobs/${job.id}` : '/profile/resume')} target="_blank" rel="noreferrer" className="text-[11px] font-medium text-accent hover:underline">Edit</a>
+            ) : (
+              <Button className="px-2 py-1" busy={tailoring} title="Write a copy of your resume for this job" onClick={() => {
+                setTailoring(true);
+                void a.tailor().then((ok) => ok && setTailored((n) => n + 1)).finally(() => setTailoring(false));
+              }}>
+                {!tailoring && <Sparkles className="size-3.5" />} Tailor
+              </Button>
+            )}
+          </div>
         </div>
         {a.resumes.length > 1 && (
           <select aria-label="Choose resume" disabled={switching || a.busy} value={a.selectedResumeId ?? ''}
@@ -301,9 +321,14 @@ function LetterCard({ a, writing, setWriting }: { a: ReturnType<typeof useAutofi
   const [tone, setTone] = useState<NonNullable<LetterSteer['tone']>>('');
   const [length, setLength] = useState<NonNullable<LetterSteer['length']>>('');
   const [copied, setCopied] = useState(false);
+  const [inserting, setInserting] = useState(false);
   const write = (steer?: LetterSteer) => {
     setWriting(true);
     void a.writeLetter(steer).then((ok) => ok && setOpen(true)).finally(() => setWriting(false));
+  };
+  const insert = () => {
+    setInserting(true);
+    void a.insertLetter().finally(() => setInserting(false));
   };
   const select = 'rounded-md border border-border bg-surface-2 px-1.5 py-0.5 text-[11px] text-text';
   return (
@@ -312,12 +337,15 @@ function LetterCard({ a, writing, setWriting }: { a: ReturnType<typeof useAutofi
         <PenLine className="size-4 shrink-0 text-muted" />
         <div className="min-w-0 flex-1">
           <p className="text-xs font-medium">Cover letter</p>
-          <p className="truncate text-[11px] text-muted">{a.letter ? 'written: Wera puts it in the form' : 'none for this job yet'}</p>
+          <p className="truncate text-[11px] text-muted">{a.letter ? 'ready: click Insert or autofill' : 'none for this job yet'}</p>
         </div>
         {a.letter ? (
-          <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline">
-            {open ? 'Hide' : 'Read'} <ChevronDown className={clsx('size-3 transition-transform', open && 'rotate-180')} />
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button variant="primary" className="px-2 py-1" busy={inserting} disabled={a.busy} title="Insert only your cover letter into this form" onClick={insert}>Insert</Button>
+            <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline">
+              {open ? 'Hide' : 'Read'} <ChevronDown className={clsx('size-3 transition-transform', open && 'rotate-180')} />
+            </button>
+          </div>
         ) : (
           <Button className="px-2 py-1" busy={writing} onClick={() => write()}>{!writing && <Sparkles className="size-3.5" />} Write</Button>
         )}
