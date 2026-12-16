@@ -28,16 +28,15 @@ const RULES: [FieldPurpose, RegExp][] = [
   ['first_name', /first[\s_-]*name|given[\s_-]*name|forename|\bfname\b|\bvorname\b|\bprenom\b|\bvoornaam\b|primer nombre/],
   ['last_name', /last[\s_-]*name|surname|family[\s_-]*name|\blname\b|\bnachname\b|\bfamilienname\b|nom de famille|\bapellidos?\b|\bachternaam\b/],
   ['full_name', /^(please (state|enter|provide|list) )?(your )?(full |legal |your )*name\b|full[\s_-]*name|legal[\s_-]*name|vollstandiger name|vor-? und nachname|nom complet|nombre completo|nombre y apellidos|volledige naam|^(vor-? und )?name$|^nom$|^nombre$/],
+  ['referral', /referred (you|by)|refer you\b|who referred|referr(al|er)('s)? (name|email)|name of (the )?(person|employee|individual) who referred|employee referral|were you referred|what'?s their name( or email)?|their name or email/],
   ['email', /e-?mail|courriel|correo electronico/],
   // "Have you worked at or consulted for GitLab?": the resume says (only when it names this company, see plan.ts).
   ['previously_employed', /(have|did) you (ever )?(previously |formerly |already )?(been )?(work(ed)?|employed|been employed|consulted|interned)\b.{0,40}\b(at|for|by|with)\b|(current|former|previous|past) (employee|employment)|previously (been )?(worked|employed)|ever been employed by|worked (here|for us) before/],
   ['phone_type', /(phone )?device type|phone type|type of phone/],
-  ['phone_code', /(country )?(phone|dial(ing)?|calling) code|country(\/region)? code|phone (number )?(country|prefix|code)|choose (an? )?(country |phone )?(code|extension)|^(country |phone )?extension$|landesvorwahl|indicatif|prefijo|landnummer/],
+  ['phone_code', /(country )?(phone|dial(ing)?|calling) code|country(\/region)? code|phone (number )?(country|prefix|code)|choose (an? )?(country |phone )?(code|extension)|landesvorwahl|indicatif|prefijo|landnummer/],
   ['phone', /phone|mobile|cell\b|telephone|telefon|handynummer|mobilnummer|numero de telephone|portable|celular|movil|telefoonnummer|mobiel/],
   // Before the links: "How did you hear about us? LinkedIn, a friend..." is no LinkedIn profile.
   ['how_heard', /how (did )?you (first |initially )?(hear|heard|find|found|learn|learned|come across)|where (did )?you (first )?(hear|heard|find|found|learn)|referral source|^source\b|how were you referred|hear about (us|this)|wie haben sie von (uns|dieser stelle) erfahren|wie sind sie auf uns aufmerksam|comment avez-vous (connu|entendu parler)|como (nos conociste|te enteraste)|hoe heb je (ons|deze vacature) gevonden|waar heb je deze vacature gezien/],
-  // Who referred the user: only they know.
-  ['referral', /referred (you|by)|refer you\b|who referred|referr(al|er)('s)? (name|email)|name of (the )?(person|employee|individual) who referred|employee referral|were you referred/],
   ['linkedin', /linked\s*in/],
   ['github', /git\s*hub/],
   ['twitter', /twitter|\bx\.com\b|\bx \(twitter\)|^x( profile| handle| url)?$/],
@@ -47,10 +46,10 @@ const RULES: [FieldPurpose, RegExp][] = [
   ['authorized_to_work', /\b(hold|have|possess)\b.{0,12}\b(valid )?(work|working) permit/],
   ['needs_sponsorship', /\b(require|need)s?\b.{0,30}\b(work permit|working permit|immigration (case|support|assistance|sponsorship)|visa support)|support (for )?your immigration|visumsunterstutzung|besoin d.?un visa|requiere patrocinio/],
   ['visa_status', /visa (status|type)|immigration status|current (work )?visa|type of (work )?visa/],
-  ['needs_sponsorship', /visa|h-?1b|visum/],
+  ['needs_sponsorship', /\b(require|need|seeking)s?\b.{0,30}\b(visa|h-?1b|visum)\b/],
   ['authorized_to_work', /(authori[sz]ed|eligible|legally (able|permitted)) to work|work authori[sz]ation|right to work|arbeitserlaubnis|autorisation de travail|permis de travail|autorizacion de trabajo|permiso de trabajo|werkvergunning|recht om te werken/],
-  // Only the plain question: "live within commuting distance?" or "plans to relocate this year?" ask more.
-  ['willing_to_relocate', /^(are|would|will|can) you (be )?(willing|open|able|prepared)( and able)? to relocate\b|^(i am |i'm )?(willing|open) to relocate\b|^(open to )?relocation\??$|umzugsbereit|pret a demenager|dispuesto a reubicarse|bereid te verhuizen/],
+  // Plain relocation questions and "based in or willing to relocate to <cities>" (checked in plan.ts for abroad/city).
+  ['willing_to_relocate', /^(are|would|will|can) you (be )?(currently )?(based in or |located in or )?(willing|open|able|prepared)( and able)? to relocate\b|^(i am |i'm )?(willing|open) to relocate\b|^(open to )?relocation\??$|umzugsbereit|pret a demenager|dispuesto a reubicarse|bereid te verhuizen/],
   // "Are you a Singapore citizen?" (not "citizen or permanent resident": that is about authorization).
   ['citizen_of', /^(?!.*(permanent resident|green card|or resident)).*(are you an? .{0,30}\bcitizen\b|\bcitizen of (the )?[a-z .]+\?)/],
   // "Are you currently located in the US?": the details' country says.
@@ -187,13 +186,19 @@ function generic(f: Field): FieldPurpose | null {
   // A follow-up to another answer ("If yes, please mention your Acme email address") asks
   // something only the user knows, not the detail it names.
   if (/^\(?if (yes|no|so|applicable|you answered|you selected|other)\b/.test(label)) return f.kind === 'textarea' ? 'question' : null;
+  // Office phone extension text/tel boxes ("Phone Extension", "Ext.") are never a country calling code or phone number.
+  if ((f.kind === 'text' || f.inputType === 'tel') && /^(phone )?ext(ension)?\.?$/.test(label.trim())) return null;
+  // Choice widgets explicitly labeled "Extension" / "Country Extension" are calling-code pickers.
+  if ((f.kind === 'select' || f.kind === 'listbox' || f.kind === 'combobox') && /^(country |phone )?extension$/.test(label.trim())) return 'phone_code';
+  // Anti-bot coding puzzles (Base64/cipher) and Export Control / ITAR / EAR citizenship-list legal prompts: always for the user, never auto-drafted.
+  if (/encoded in a common format|figure out the (correct )?secret|\b(base64|rot13|cipher)\b.{0,40}\b(decode|secret|answer)\b|export control|itar\b|export licensing/i.test(label)) return null;
   // A site's search box asks for words to look up, never a detail ("Search the FSA Website"),
   // unless it is a dropdown's search combobox (Greenhouse School/Degree/Discipline pickers, #330).
   if ((f.inputType === 'search' && f.kind !== 'combobox') || f.el.getAttribute('role') === 'searchbox' || /^search\b.*\b(site|website|jobs|help|faq|articles)\b|^search$/.test(label)) return null;
   if (f.inputType === 'email') return 'email';
   if (f.inputType === 'tel') {
     const hintText = `${label} ${f.hints.replace(/[_\-.]+/g, ' ').toLowerCase()}`;
-    if (/(country )?(phone|dial(ing)?|calling) code|country(\/region)? code|phone (number )?(country|prefix|code)|choose (an? )?(country |phone )?(code|extension)|^(country |phone )?extension$/.test(hintText)) return 'phone_code';
+    if (/(country )?(phone|dial(ing)?|calling) code|country(\/region)? code|phone (number )?(country|prefix|code)|choose (an? )?(country |phone )?(code|extension)/.test(hintText)) return 'phone_code';
     return 'phone';
   }
   if (f.kind === 'checkbox' && CONSENT.test(label)) return 'consent';

@@ -69,7 +69,7 @@ export function countryName(region: string): string {
 
 /** Something next to a phone box that picks its country code: a list, a flag button, "+1". */
 const CODE_WIDGET = 'select, [role="combobox"], [aria-haspopup="listbox"], [aria-haspopup="true"], [aria-haspopup="menu"], button, .iti__flag-container, .iti__selected-flag';
-const CODE_HINT = /\+\s?\d{1,4}\b|country|dial|calling code|flag|extension|\bext\b|prefix/i;
+const CODE_HINT = /\+\s?\d{1,4}\b|country|dial|calling code|flag|choose.{0,12}extension|prefix/i;
 
 function widgetText(p: HTMLElement): string {
   const doc = p.ownerDocument;
@@ -80,7 +80,7 @@ function widgetText(p: HTMLElement): string {
 /** Whether the phone box shares its block with a country-code picker (Greenhouse's flag list, intl-tel-input) or enforces a 10-digit national mask. */
 export function hasCodePicker(el: HTMLElement): boolean {
   if (el instanceof HTMLInputElement) {
-    if (el.maxLength === 10) return true;
+    if (el.maxLength >= 10 && el.maxLength <= 14) return true;
     const ph = (el.getAttribute('placeholder') ?? '').trim();
     if (/^\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}$/.test(ph)) return true;
   }

@@ -9,6 +9,8 @@ export interface Step {
 
 export interface Site {
   name: string;
+  /** Built-in site name preserved when wrapped by a remote rule, so custom widget fillers stay active. */
+  baseName?: string;
   /** This document is this site's application (or a step of it). */
   matches(doc: Document): boolean;
   /** What a field is for, from the site's own names; undefined leaves it to the general rules (null: not Wera's to fill). */

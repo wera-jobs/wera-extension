@@ -262,8 +262,10 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     try {
       const j = await api.addJob(draft);
       page.setJob(j);
-      setNotice(`Saved ${j.title} at ${j.company} to your Wera lists, so this application shows up there.`);
-      return j.id;
+      const title = j?.title || draft.title || 'this job';
+      const company = j?.company || draft.company || '';
+      setNotice(`Saved ${title}${company ? ` at ${company}` : ''} to your Wera lists, so this application shows up there.`);
+      return j?.id ?? null;
     } catch (e) {
       warn(describeError(e, "Couldn't save this job to your Wera lists"), e);
       return null;
@@ -278,7 +280,8 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     setRows((rs) => rs.map((r) => (queued.has(r.id) ? { ...r, status: 'filling', result: undefined } : r)));
     const wantsLetterFile = list.some((r) => r.checked && r.value === LETTER && r.kind === 'file');
     const forJob = wantsLetterFile ? await ensureJob() : jobId;
-    const letterKey = `${forJob ?? ''}|${files.current.letter.length}|${files.current.letter.slice(0, 64)}|${files.current.letter.slice(-64)}`;
+    const letterText = files.current.letter ?? '';
+    const letterKey = `${forJob ?? ''}|${letterText.length}|${letterText.slice(0, 64)}|${letterText.slice(-64)}`;
     const cachedPdf = letterPdfCache.current?.key === letterKey ? letterPdfCache.current.file : null;
     const letterFile = !wantsLetterFile || forJob == null ? null : cachedPdf ?? await api.coverLetterPdf(forJob).then((f) => {
       if (f) letterPdfCache.current = { key: letterKey, file: f };
@@ -445,7 +448,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     }
     try {
       const l = await orStop(api.writeCoverLetter(forJob));
-      if (!l) return;
+      if (!l?.body) return;
       files.current = { ...files.current, letter: l.body };
       setLetter(l.body);
       log.info('autofill', 'wrote a cover letter for this job');
@@ -641,12 +644,13 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       const extra = await revealed(now, got.rows);
       await Promise.all([ai, extra.length ? Promise.all([suggestAndFill(extra), draftAndFill(extra), letterAndFill(extra)]) : null]);
       if (stopped()) return;
-      await followUps(got.rows);
+      await followUps(latest.current);
       for (let round = 0; round < 2 && !mine.on; round++) {
         now = await rescan();
         const more = await revealed(now, latest.current);
         if (!more.length) break;
         await Promise.all([suggestAndFill(more), draftAndFill(more)]);
+        await followUps(latest.current);
       }
       if (stopped()) return;
       setThinking(0);

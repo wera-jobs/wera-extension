@@ -7,6 +7,7 @@
 import type { EntryPurpose, FieldPurpose, Profile } from '../shared/types';
 import { OR } from '../shared/markers';
 import { deepQueryAll, parentOf, slottedText, type Field } from './fields';
+import { parseDate } from './values';
 
 export type Section = 'experience' | 'education';
 /** Any block a field may sit in: a job, a school, or a reference / emergency contact (whose details are never the applicant's). */
@@ -147,9 +148,18 @@ const pad = (n: number) => String(n).padStart(2, '0');
  * order for typed ones ("MM/YYYY", "MM/DD/YYYY"), else "MM/YYYY".
  */
 export function shapeDate(f: Field, ym: string | undefined): string {
-  if (!ym || !/^\d{4}(-\d{2})?(-\d{2})?$/.test(ym)) return '';
-  const year = ym.slice(0, 4);
-  const month = ym.length >= 7 ? Number(ym.slice(5, 7)) : 0;
+  if (!ym) return '';
+  let year = '';
+  let month = 0;
+  if (/^\d{4}(-\d{2})?(-\d{2})?$/.test(ym)) {
+    year = ym.slice(0, 4);
+    month = ym.length >= 7 ? Number(ym.slice(5, 7)) : 0;
+  } else {
+    const parsed = parseDate(ym);
+    if (!parsed) return '';
+    year = String(parsed.getFullYear());
+    month = parsed.getMonth() + 1;
+  }
   const part = datePart(f);
   if (part === 'year') return year;
   if (part === 'month') {
@@ -165,12 +175,14 @@ export function shapeDate(f: Field, ym: string | undefined): string {
   const el = f.el as HTMLInputElement;
   if (el.type === 'month') return `${year}-${pad(month || 1)}`;
   if (el.type === 'date') return `${year}-${pad(month || 1)}-01`;
-  const ph = (el.getAttribute('placeholder') ?? '').toLowerCase();
-  if (/^\s*yyyy\s*$/.test(ph)) return year;
-  if (/yyyy[-/.]mm/.test(ph)) return `${year}-${pad(month || 1)}`;
-  if (/mm[-/.]dd[-/.]yyyy/.test(ph)) return `${pad(month || 1)}/01/${year}`;
-  if (/dd[-/.]mm[-/.]yyyy/.test(ph)) return `01/${pad(month || 1)}/${year}`;
-  if (/month/.test(ph) || /[a-z]{3} yyyy/.test(ph)) return month ? `${MONTHS[month - 1]} ${year}` : year;
+  const hint = `${el.getAttribute('placeholder') ?? ''} ${f.label}`.toLowerCase();
+  if (/^\s*yyyy\s*$/.test((el.getAttribute('placeholder') ?? '').toLowerCase())) return year;
+  const sep = /yyyy-mm|mm-dd-yyyy|dd-mm-yyyy|mm-yyyy/.test(hint) ? '-' : /yyyy\.mm|mm\.dd\.yyyy|dd\.mm\.yyyy/.test(hint) ? '.' : '/';
+  if (/yyyy[-/.]mm[-/.]dd/.test(hint)) return `${year}${sep}${pad(month || 1)}${sep}01`;
+  if (/yyyy[-/.]mm/.test(hint)) return `${year}${sep === '/' ? '-' : sep}${pad(month || 1)}`;
+  if (/mm[-/.]dd[-/.]yyyy/.test(hint)) return `${pad(month || 1)}${sep}01${sep}${year}`;
+  if (/dd[-/.]mm[-/.]yyyy/.test(hint)) return `01${sep}${pad(month || 1)}${sep}${year}`;
+  if (/month/.test(hint) || /[a-z]{3} yyyy/.test(hint)) return month ? `${MONTHS[month - 1]} ${year}` : year;
   return month ? `${pad(month)}/${year}` : year;
 }
 
@@ -188,7 +200,12 @@ export function entryValue(f: Field, placed: Placed, p: Profile): string {
       case 'exp_company': return x.company;
       case 'exp_location': return x.location ?? '';
       case 'exp_start': return shapeDate(f, x.start);
-      case 'exp_end': return x.current ? '' : shapeDate(f, x.end);
+      case 'exp_end':
+        if (x.current) {
+          const hasPresent = (f.kind === 'select' || f.kind === 'listbox' || f.kind === 'combobox') && f.options.some((o) => /\b(present|current)\b/i.test(o.label));
+          return hasPresent ? `Present${OR}Current` : '';
+        }
+        return shapeDate(f, x.end);
       case 'exp_current': return x.current ? 'yes' : '';
       case 'exp_description': return x.description ?? '';
       default: return '';

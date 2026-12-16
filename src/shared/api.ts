@@ -407,8 +407,9 @@ export class WeraApi {
     return { ...d, url: d.url || url };
   }
 
-  addJob(d: JobDraft) {
-    return this.call<WeraJob>('/api/ext/jobs', { method: 'POST', body: JSON.stringify(d) });
+  async addJob(d: JobDraft): Promise<WeraJob> {
+    const raw = await this.call<WeraJob | { job?: WeraJob }>('/api/ext/jobs', { method: 'POST', body: JSON.stringify(d) });
+    return (raw && typeof raw === 'object' && 'job' in raw && raw.job ? raw.job : raw) as WeraJob;
   }
 
   /**
