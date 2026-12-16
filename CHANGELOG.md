@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.27.0](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.26.4...wera-extension-v0.27.0) (2026-12-16)
+
+
+### Features
+
+* **panel,perf:** Wave 2 speedups, local intelligence, standalone Insert, and SOTA UI ([f4fd540](https://github.com/wera-jobs/wera-extension/commit/f4fd540c7ce9c8707d83f70fef9923f72047de5f))
+* **panel,perf:** Wave 2 speedups, local intelligence, standalone Insert, and SOTA UI ([0bba615](https://github.com/wera-jobs/wera-extension/commit/0bba615ff822f0d5c8e89439117c646e376feb25))
+
+
+### Bug Fixes
+
+* **autofill:** Wave 1 correctness, synonyms, Workday/Oracle/iCIMS, and modern widgets ([07df20b](https://github.com/wera-jobs/wera-extension/commit/07df20b2001b6337b3da0389dbc1e9fbba281cdd))
+* **autofill:** Wave 1 correctness, synonyms, Workday/Oracle/iCIMS, and widgets ([65ac027](https://github.com/wera-jobs/wera-extension/commit/65ac0270a56256d8eb9295c2f0deb69482dc1339))
+
 ## [0.26.4](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.26.3...wera-extension-v0.26.4) (2026-12-12)
 
 
