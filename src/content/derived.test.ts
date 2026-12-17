@@ -52,3 +52,25 @@ describe('questions the data settles (live forms, Nov 28)', () => {
     expect(f).toMatchObject({ value: 'No', source: 'profile', note: 'from your details: you have 3 years of experience' });
   });
 });
+
+describe('a named employer (#403)', () => {
+  const worker = { ...alex, experience: [{ title: 'Data Scientist', company: 'Example Airlines', current: true }, { title: 'Intern', company: 'Deloitte LLP', current: false }] } as unknown as Profile;
+  const fresh = { ...alex, experience: [{ title: 'Data Scientist', company: 'Example Airlines', current: true }] } as unknown as Profile;
+
+  it('says No when the resume never lists the company', () => {
+    expect(ans('Are you currently employed with or have been employed by Deloitte? Deloitte is our external financial auditor.', fresh)).toBe('No');
+    expect(ans('Are you currently employed by Goldman Sachs or any of its affiliates?', fresh)).toBe('No');
+  });
+
+  it('says Yes only when the resume lists it, now or (when asked) before', () => {
+    expect(ans('Are you currently employed by Example Airlines?', fresh)).toBe('Yes');
+    expect(ans('Are you currently employed with or have been employed by Deloitte?', worker)).toBe('Yes');
+    expect(ans('Are you currently employed by Deloitte?', worker)).toBeNull();
+  });
+
+  it('leaves kinds of employer to the user, and still answers the bare question', () => {
+    expect(ans('Are you currently employed by a federal government agency?', fresh)).toBeNull();
+    expect(ans('Are you currently employed by one of our clients?', fresh)).toBeNull();
+    expect(ans('Are you currently employed?', fresh)).toBe('Yes');
+  });
+});

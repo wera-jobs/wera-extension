@@ -123,6 +123,19 @@ export function derivedAnswer(question: string, a: Applicant | Profile, ctx: { j
     if (home && there && (there.includes(home) || home.includes(there))) return { value: 'Yes', why: `you live in ${a.city} and want ${pref || 'office or hybrid'} work` };
     return null;
   }
+  // "Are you (currently) employed by Deloitte?": only the resume settles a
+  // named employer (#403).
+  const employer = namedEmployer(q);
+  if (employer !== undefined) {
+    if (employer === null) return null;
+    const exp = (a as Profile).experience;
+    if (!exp?.length) return null;
+    const there = exp.filter((e) => sameEmployer(e.company, employer));
+    if (!there.length) return { value: 'No', why: `your resume doesn't list ${employer}` };
+    const past = /\b(have been|were you|ever|previously|in the past|formerly)\b/i.test(q);
+    if (there.some((e) => e.current) || past) return { value: 'Yes', why: `your resume lists ${employer}` };
+    return null;
+  }
   // "Are you currently employed?"
   if (/^are you (currently |presently )?employed\b/i.test(q)) {
     const exp = (a as Profile).experience;
@@ -147,4 +160,30 @@ export function derivedAnswer(question: string, a: Applicant | Profile, ctx: { j
     return null;
   }
   return null;
+}
+
+/**
+ * The employer an "employed by/with/at X" question names: undefined when it
+ * names none, null when it names a kind of employer (a government agency, a
+ * competitor) that the resume can't settle.
+ */
+export function namedEmployer(q: string): string | null | undefined {
+  if (!/^(are|have|were|do) you\b/i.test(q.trim())) return undefined;
+  // The last "employed by" names the company: "employed with or have been
+  // employed by Deloitte".
+  const last = [...q.matchAll(/\b(?:employed|worked|working) (?:by|with|at|for) (?:the )?/gi)].at(-1);
+  if (!last) return undefined;
+  const raw = /^[^?,.;:()]*/.exec(q.slice(last.index + last[0].length))?.[0].trim();
+  if (!raw) return undefined;
+  const name = raw.split(/\s+(?:or|and|in|as|within|during|at any|since|before|prior)\b/i)[0]!.trim();
+  if (!name || /^(a|an|any|one|our|this|us|another|the same|same)\b/i.test(name)) return null;
+  if (/\b(government|agency|federal|competitor|client|customer|vendor|supplier|military|company|companies|employer|organization|firm|subsidiar|affiliate)/i.test(name)) return null;
+  return name;
+}
+
+const SUFFIX = /\b(inc|llc|ltd|limited|corp|corporation|co|company|group|plc|gmbh|llp|lp|the|and|&)\b/g;
+function sameEmployer(company: string, named: string): boolean {
+  const a = norm(company).replace(SUFFIX, ' ').replace(/\s+/g, ' ').trim();
+  const b = norm(named).replace(SUFFIX, ' ').replace(/\s+/g, ' ').trim();
+  return !!a && !!b && (a === b || a.startsWith(b + ' ') || b.startsWith(a + ' '));
 }
