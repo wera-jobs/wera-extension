@@ -273,22 +273,36 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     return readPageDraft(api, page, { allowFallback: true });
   }, [api, page]);
 
+  // One save per page at a time: Autofill's save and the cover letter's asked together, and on a
+  // slow server one timed out while the other saved, so the panel said both (#412).
+  const saving = useRef<{ url: string; job: Promise<number | null> } | null>(null);
+
   /** The job this application is for in Wera: the page's, else its posting saved now so the application shows up. */
   const ensureJob = useCallback(async (): Promise<number | null> => {
     if (jobId != null) return jobId;
-    const draft = await draftOfPage();
-    if (!draft) return null;
-    try {
-      const j = await api.addJob(draft);
-      page.setJob(j);
-      const title = j?.title || draft.title || 'this job';
-      const company = j?.company || draft.company || '';
-      setNotice(`Saved ${title}${company ? ` at ${company}` : ''} to your Wera lists, so this application shows up there.`);
-      return j?.id ?? null;
-    } catch (e) {
-      warn(describeError(e, "Couldn't save this job to your Wera lists"), e);
-      return null;
-    }
+    const url = location.href;
+    if (saving.current?.url === url) return saving.current.job;
+    const job = (async () => {
+      const draft = await draftOfPage();
+      if (!draft) return null;
+      try {
+        const j = await api.addJob(draft);
+        page.setJob(j);
+        const title = j?.title || draft.title || 'this job';
+        const company = j?.company || draft.company || '';
+        setNotice(`Saved ${title}${company ? ` at ${company}` : ''} to your Wera lists, so this application shows up there.`);
+        return j?.id ?? null;
+      } catch (e) {
+        warn(describeError(e, "Couldn't save this job to your Wera lists"), e);
+        return null;
+      }
+    })();
+    saving.current = { url, job };
+    // A failed save may be tried again by the next action.
+    void job.then((id) => {
+      if (id == null && saving.current?.job === job) saving.current = null;
+    });
+    return job;
   }, [api, draftOfPage, jobId, page, warn]);
 
   /** Fills rows in the page; each ticks off as its frame reports it. Returns the results. */
