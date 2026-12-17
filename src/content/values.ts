@@ -59,6 +59,8 @@ export function valueFor(p: FieldPurpose, a: Applicant | Profile, ctx: ValueCont
     case 'twitter':
     case 'portfolio':
       return normalizeUrl(a[p] ?? '', p);
+    case 'other_link':
+      return normalizeUrl(a.other_link ?? '', p);
     case 'years_experience': {
       if (a.years_experience?.trim()) return a.years_experience.trim();
       const worked = yearsWorked(a);
