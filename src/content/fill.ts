@@ -567,7 +567,8 @@ export async function enterValue(f: Field, purpose: FieldPurpose | null, value: 
         return;
       }
       const el = f.el as HTMLInputElement;
-      value = firstChoice(value);
+      // A typed answer never starts or ends with a space (Workable's ' 2 weeks', #423).
+      value = firstChoice(value).trim();
       if (el.value.trim() && (!overwrite || el.value === value) && !(purpose === 'phone' && DIAL_CODE_ONLY.test(el.value.trim()))) {
         res.status = 'already';
         res.value = el.value;

@@ -98,7 +98,10 @@ function clean(s: string | null | undefined): string {
 }
 
 /** A required marker at the end of a label: "*", "✱", "(required)". */
-const MARKER = /\s*(\*|✱|\(required\))+\s*$/i;
+const MARKER = /(\s*(\*|✱|\(required\)))+\s*$/i;
+
+/** Text that is nothing but a required marker. */
+const REQUIRED_ONLY = /^\s*(\*|✱|\(required\))\s*$/i;
 
 /** A label without its required marker. */
 export function stripMarker(label: string): string {
@@ -134,10 +137,17 @@ function textOf(el: Element | null, groupName?: string): string {
     }
     if (n.nodeType !== Node.ELEMENT_NODE) return;
     const e = n as HTMLElement;
-    if (NOT_LABEL.has(e.tagName.toUpperCase()) || optionLabels.has(e) || e.hidden || e.getAttribute('aria-hidden') === 'true') return;
+    // A required marker drawn for the eye ("*" hidden from screen readers) or said only to them
+    // ("(required)" off-screen) still marks the field required (Personio, #423).
+    const marker = () => {
+      const t = e.textContent ?? '';
+      if (REQUIRED_ONLY.test(t)) out.push(` ${t.trim()}`);
+    };
+    if (NOT_LABEL.has(e.tagName.toUpperCase()) || optionLabels.has(e)) return;
+    if (e.hidden || e.getAttribute('aria-hidden') === 'true') return marker();
     if (e.matches(`[role="radio"], [role="option"], [role="listbox"], [role="button"], spl-button, ${LISTBOX}`)) return;
     const style = view?.getComputedStyle(e);
-    if (style && boxConcealed(style)) return;
+    if (style && boxConcealed(style)) return marker();
     for (const c of e.childNodes) walk(c);
     // Blocks read as separate words ("Phone" + "Required" is not "PhoneRequired").
     if (style && style.display !== 'inline' && style.display !== '') out.push(' ');

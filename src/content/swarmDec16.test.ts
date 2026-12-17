@@ -161,3 +161,13 @@ describe('a phone box showing its picker default (#418)', () => {
     expect(f.value).toBe('+1 214 555 0147');
   });
 });
+
+describe('Personio required marks (#423)', () => {
+  it('reads a field as required from a "*" hidden from screen readers', () => {
+    document.body.innerHTML = `<label for="e">Email<span aria-hidden="true">*</span><span class="sr-only"> (required)</span></label><input id="e" type="email">
+      <label for="p">Phone</label><input id="p" type="tel">`;
+    const [email, phone] = collectFields(document);
+    expect(email).toMatchObject({ label: 'Email', required: true });
+    expect(phone).toMatchObject({ label: 'Phone', required: false });
+  });
+});
