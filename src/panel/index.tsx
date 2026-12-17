@@ -283,7 +283,20 @@ function mount(handle: PageHandle, first: { tabId: number; open?: boolean; fill?
     const nowDialogs = document.querySelectorAll('dialog[open]').length;
     if (nowDialogs > openDialogs) promoteTopLayer();
     openDialogs = nowDialogs;
+    stepAsideForModal();
   });
+  // A modal dialog (a cookie banner opened with showModal) makes the rest of the page inert, the
+  // panel too, and the panel would cover it: step aside until the site's dialog is answered (#419).
+  const stepAsideForModal = () => {
+    let modal: boolean;
+    try {
+      modal = !!document.querySelector('dialog:modal');
+    } catch {
+      modal = false; // no :modal in this browser
+    }
+    host.style.visibility = modal ? 'hidden' : '';
+  };
+  stepAsideForModal();
   keep.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
   followTheme((t) => {
     box.dataset.theme = t;
