@@ -215,8 +215,8 @@ function samePlace(real: Option[], value: string): Option | null {
     if (!pNorm) continue;
     const set = new Set<string>([pNorm]);
     const up = part.toUpperCase();
-    if (US_STATES[up]) set.add(norm(US_STATES[up]!));
-    if (CA_PROVINCES[up]) set.add(norm(CA_PROVINCES[up]!));
+    if (US_STATES[up]) set.add(norm(US_STATES[up]));
+    if (CA_PROVINCES[up]) set.add(norm(CA_PROVINCES[up]));
     // Bidirectional: full US state / Canadian province name -> 2-letter code.
     for (const [abbr, full] of [...Object.entries(US_STATES), ...Object.entries(CA_PROVINCES)]) {
       if (norm(full) === pNorm) set.add(abbr.toLowerCase());
@@ -541,7 +541,7 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
     // Match exact state label, option value, or dash/parenthetical segments ("VA - Virginia", "Virginia (VA)") without matching "WV - West Virginia" for "VA".
     const stateHit = real.find((o) => {
       if (wanted.has(norm(o.label)) || wanted.has(norm(o.value))) return true;
-      const parts = o.label.split(/\s*[-–—|()\/]+\s*/).map((p) => norm(p)).filter(Boolean);
+      const parts = o.label.split(/\s*[-–—|()/]+\s*/).map((p) => norm(p)).filter(Boolean);
       return parts.some((p) => wanted.has(p));
     });
     if (stateHit) return stateHit;
@@ -722,8 +722,8 @@ export function searchText(value: string, purpose: FieldPurpose | null): string 
   if (v === 'yes' || v === 'no') return v === 'yes' ? 'Yes' : 'No';
   if (purpose === 'state') {
     const up = value.trim().toUpperCase();
-    if (US_STATES[up]) return US_STATES[up]!;
-    if (CA_PROVINCES[up]) return CA_PROVINCES[up]!;
+    if (US_STATES[up]) return US_STATES[up];
+    if (CA_PROVINCES[up]) return CA_PROVINCES[up];
   }
   // Place searches find "Dallas" more often than "Dallas, TX".
   if (purpose === 'location' || purpose === 'city') return value.split(',')[0]!.trim();
