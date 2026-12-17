@@ -920,6 +920,13 @@ describe('the Wera panel', () => {
     expect(screen.queryByRole('button', { name: /Autofill|Save to Wera/ })).toBeNull();
   });
 
+  it('signed out on a page that holds no job, shows no job (#401)', async () => {
+    fakeBackground({ signedIn: false, info: { draft: null, hasForm: false, jobLike: false } });
+    render(<App handle={{ ...handle('posting'), kind: null, title: 'Example Domain', draft: null }} show={show({ opens: 1 })} />);
+    expect(await screen.findByRole('heading', { name: 'Sign in to Wera' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Example Domain' })).toBeNull();
+  });
+
   it('enters a pick the AI inferred from a list, marked to check, and keeps a yes or no for the user', async () => {
     const plan: PagePlan = {
       fields: [
