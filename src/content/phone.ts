@@ -38,6 +38,9 @@ function regionOf(country: string): CountryCode | undefined {
   return undefined;
 }
 
+/** A phone box showing nothing but a dial code, its picker's default: nothing typed yet (#418). */
+export const DIAL_CODE_ONLY = /^\+\d{1,4}$/;
+
 /**
  * The saved phone read as a number: from its own "+" code, else as a
  * number of the user's country. Null when it does not read as one.

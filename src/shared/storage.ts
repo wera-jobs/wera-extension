@@ -106,9 +106,16 @@ export async function passTabJob(fromTabId: number, toTabId: number): Promise<vo
 
 /** "http://192.168.4.68:3000/" -> "http://192.168.4.68:3000"; null when not http(s). */
 export function normalizeServer(raw: string): string | null {
+  const text = raw.trim();
+  // An address is one word: "not a url at all" is none (#400).
+  if (!text || /\s/.test(text)) return null;
   try {
-    const u = new URL(raw.trim().includes('://') ? raw.trim() : `https://${raw.trim()}`);
+    const u = new URL(text.includes('://') ? text : `https://${text}`);
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    // A host name with a dot, localhost, or an address: "wera" alone or "%20" is no server.
+    const host = u.hostname;
+    if (!/^[a-z0-9.-]+$/i.test(host) && !/^\[[0-9a-f:.]+\]$/i.test(host)) return null;
+    if (!host.includes('.') && host !== 'localhost' && !host.startsWith('[')) return null;
     return u.origin;
   } catch {
     return null;

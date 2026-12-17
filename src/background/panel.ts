@@ -95,6 +95,14 @@ export async function handlePanel(msg: PanelRequest, tabId: number, frameId: num
         await syncBridge(DEFAULT_SERVER, origin);
         return origin;
       });
+    case 'wera:auth-config':
+      return settle(async () => {
+        const origin = normalizeServer(msg.server);
+        if (!origin) return { mail_enabled: false };
+        const res = await fetch(`${origin}/api/auth/config`, { credentials: 'omit' }).catch(() => null);
+        const body = res?.ok ? ((await res.json().catch(() => null)) as { mail_enabled?: unknown } | null) : null;
+        return { mail_enabled: body?.mail_enabled === true };
+      });
     case 'wera:open-next':
       if (frameId !== 0) return { ok: false, status: 403, error: 'only the Wera panel moves the tab on' };
       return settle(() => openNext(tabId, msg.jobId, msg.url));

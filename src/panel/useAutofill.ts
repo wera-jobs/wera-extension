@@ -70,6 +70,8 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
   const [notice, setNotice] = useState('');
   const [resume, setResume] = useState<ResumeFile | null>(null);
   const [resumes, setResumes] = useState<ResumeSummary[]>([]);
+  // Whether the resume list has come back: an empty list then means a new account (#395).
+  const [resumesRead, setResumesRead] = useState(false);
   const [selectedResumeId, setSelectedResumeId] = useState<number | null>(null);
   // The resume the user picked in the panel: it stays through Autofill and later steps.
   const picked = useRef<number | null>(null);
@@ -123,6 +125,13 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     description: page.info?.draft?.description || page.info?.text || '',
     location: page.job?.location_summary ?? page.job?.location_raw ?? page.info?.draft?.location ?? page.handle.draft?.location ?? '',
   }), [page.job, page.info, page.handle]);
+  // Where the job is, for work-rights questions: its location, what the AI read when it ruled the job
+  // outside the US ("Munich, Germany"), and the title, which often names the city ("... - London, UK")
+  // when the page's location doesn't ("In-Office") (#404, #414).
+  const jobPlace = useMemo(() => {
+    const nonUs = page.job?.exclude_reason?.endsWith('non_us') ? page.job.exclude_evidence ?? '' : '';
+    return [posting.location, nonUs, posting.title].filter(Boolean).join(' | ');
+  }, [posting.location, posting.title, page.job]);
 
   const warn = useCallback((msg: string, cause?: unknown) => {
     log.warn('autofill', msg, cause);
@@ -220,7 +229,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       const profile: Profile = { ...view.applicant, experience: view.experience, education: view.education, skills: view.skills };
       const req: ScanRequest = {
         profile, answers: saved.map((s) => ({ question: s.question, answer: s.answer, company: s.company })),
-        resumeName: file?.name, coverLetter: !!cover?.body, company: posting.company || undefined, jobLocation: posting.location || undefined,
+        resumeName: file?.name, coverLetter: !!cover?.body, company: posting.company || undefined, jobLocation: jobPlace || undefined,
       };
       scanReq.current = req;
       let p = await frames('scan', req);
@@ -255,7 +264,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       setPhase('idle');
       return null;
     }
-  }, [api, jobId, posting.company, posting.description, posting.location, warn]);
+  }, [api, jobId, posting.company, posting.description, jobPlace, warn]);
 
   /**
    * The page's posting as Wera can save it: its job data, else what the
@@ -266,22 +275,36 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     return readPageDraft(api, page, { allowFallback: true });
   }, [api, page]);
 
+  // One save per page at a time: Autofill's save and the cover letter's asked together, and on a
+  // slow server one timed out while the other saved, so the panel said both (#412).
+  const saving = useRef<{ url: string; job: Promise<number | null> } | null>(null);
+
   /** The job this application is for in Wera: the page's, else its posting saved now so the application shows up. */
   const ensureJob = useCallback(async (): Promise<number | null> => {
     if (jobId != null) return jobId;
-    const draft = await draftOfPage();
-    if (!draft) return null;
-    try {
-      const j = await api.addJob(draft);
-      page.setJob(j);
-      const title = j?.title || draft.title || 'this job';
-      const company = j?.company || draft.company || '';
-      setNotice(`Saved ${title}${company ? ` at ${company}` : ''} to your Wera lists, so this application shows up there.`);
-      return j?.id ?? null;
-    } catch (e) {
-      warn(describeError(e, "Couldn't save this job to your Wera lists"), e);
-      return null;
-    }
+    const url = location.href;
+    if (saving.current?.url === url) return saving.current.job;
+    const job = (async () => {
+      const draft = await draftOfPage();
+      if (!draft) return null;
+      try {
+        const j = await api.addJob(draft);
+        page.setJob(j);
+        const title = j?.title || draft.title || 'this job';
+        const company = j?.company || draft.company || '';
+        setNotice(`Saved ${title}${company ? ` at ${company}` : ''} to your Wera lists, so this application shows up there.`);
+        return j?.id ?? null;
+      } catch (e) {
+        warn(describeError(e, "Couldn't save this job to your Wera lists"), e);
+        return null;
+      }
+    })();
+    saving.current = { url, job };
+    // A failed save may be tried again by the next action.
+    void job.then((id) => {
+      if (id == null && saving.current?.job === job) saving.current = null;
+    });
+    return job;
   }, [api, draftOfPage, jobId, page, warn]);
 
   /** Fills rows in the page; each ticks off as its frame reports it. Returns the results. */
@@ -874,7 +897,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     if (existing.length) return existing;
     try {
       const p = applicant.current ?? (await loadProfileCache(api.dashboardUrl('')))?.view.applicant ?? (await api.applicant()).applicant;
-      const scanned = await frames('scan', { profile: p, answers: bank.current, resumeName: files.current.resume?.name, coverLetter: !!files.current.letter, company: posting.company, jobLocation: posting.location });
+      const scanned = await frames('scan', { profile: p, answers: bank.current, resumeName: files.current.resume?.name, coverLetter: !!files.current.letter, company: posting.company, jobLocation: jobPlace });
       const found = rowsFor(scanned, sources.current, payFromText(posting.description))
         .filter((r) => r.purpose === purpose && (r.kind === 'file' || (purpose === 'cover_letter' && (r.kind === 'textarea' || r.kind === 'text'))));
       return found;
@@ -882,7 +905,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       if (isSignedOut(e)) throw e;
       return [];
     }
-  }, [api, posting.company, posting.description, posting.location]);
+  }, [api, posting.company, posting.description, jobPlace]);
 
   /** Inserts ONLY the cover letter into the page's cover letter upload/textarea without running full Autofill (#362). */
   const insertLetter = useCallback(async (): Promise<boolean> => {
@@ -1011,6 +1034,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     void api.listResumes().then((list) => {
       if (!live) return;
       setResumes(list);
+      setResumesRead(true);
       setSelectedResumeId((cur) => cur ?? ((jobId != null ? list.find((r) => r.job_id === jobId) : null) ?? list.find((r) => r.job_id == null && r.is_default) ?? list.find((r) => r.job_id == null))?.id ?? null);
     }).catch(() => {});
     return () => {
@@ -1082,5 +1106,5 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
   const busy = phase === 'reading' || phase === 'filling' || phase === 'thinking' || phase === 'stopping' || phase === 'continuing';
   /** A fill or continue wait the user can stop. */
   const stoppable = phase === 'reading' || phase === 'filling' || phase === 'thinking' || phase === 'continuing';
-  return { stop, stoppable, phase, plan, rows, error, signedOut, warnings, notice, resume, resumes, selectedResumeId, selectResume, insertResume, letter, insertLetter, flow, thinking, busy, noAiHere: noAiHere && !draftAnyway, corrections, acceptCorrection, dismissCorrection, autofill, fillOne, acceptGuesses, continueOn, writeLetter, saveLetter, tailor, learn, setNotice, draftDespitePolicy, undo, setNever };
+  return { stop, stoppable, phase, plan, rows, error, signedOut, warnings, notice, resume, resumes, noResume: resumesRead && resumes.length === 0, selectedResumeId, selectResume, insertResume, letter, insertLetter, flow, thinking, busy, noAiHere: noAiHere && !draftAnyway, corrections, acceptCorrection, dismissCorrection, autofill, fillOne, acceptGuesses, continueOn, writeLetter, saveLetter, tailor, learn, setNotice, draftDespitePolicy, undo, setNever };
 }

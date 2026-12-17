@@ -242,3 +242,15 @@ describe('several base resumes', () => {
     expect(second.body).toBeUndefined();
   });
 });
+
+describe('another Wera server (#400)', () => {
+  it('reads a bare host as https and refuses what is no address', () => {
+    expect(normalizeServer('example.com')).toBe('https://example.com');
+    expect(normalizeServer('http://192.168.1.5:8080/')).toBe('http://192.168.1.5:8080');
+    expect(normalizeServer('localhost:8080')).toBe('https://localhost:8080');
+    expect(normalizeServer('not a url at all')).toBeNull();
+    expect(normalizeServer('wera')).toBeNull();
+    expect(normalizeServer('ftp://example.com')).toBeNull();
+    expect(normalizeServer('')).toBeNull();
+  });
+});

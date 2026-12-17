@@ -13,6 +13,8 @@ import { formFrameOrigins } from './frames';
 import { findApply, hasPreFormGate, ownApplicationForm, pageDocument, pageKind } from './detect';
 import { siteFor } from './sites';
 import { linkedInDetailPane, readLinkedInJob } from './sites/linkedin';
+import { readLeverJob } from './sites/lever';
+import { readBreezyJob } from './sites/ats';
 import { pressNext } from './next';
 import { accountPage, fillAccount } from './account';
 import { revert } from './undo';
@@ -40,7 +42,8 @@ function readPage(): PageInfo {
     url,
     title: liDraft ? `${liDraft.title} - ${liDraft.company}` : document.title,
     text,
-    draft: liDraft ?? readJobPosting(shown, url),
+    // Lever's /apply page has no job data; its heading and categories say what the job is (#411).
+    draft: liDraft ?? readJobPosting(shown, url) ?? readLeverJob(shown, url) ?? readBreezyJob(shown, url),
     traps: uniqueTraps([...traps, ...scrub(hidden.join('\n')).traps, ...postingTraps(shown)]),
     // This frame's own form or pre-form gate (account, consent, location): a careers page around an embedded one leaves it to that frame.
     hasForm: ownApplicationForm(shown) || hasPreFormGate(shown),

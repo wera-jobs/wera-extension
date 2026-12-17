@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api';
-import { describeError } from './errors';
+import { describeError, isSignedOut } from './errors';
 
 describe('describeError', () => {
   it('says what to do, never a bare status', () => {
@@ -32,5 +32,15 @@ describe('describeError', () => {
     expect(describeError(new Error('Extension context invalidated.'))).toBe('Wera was updated: reload this page to keep using it.');
     expect(describeError(new Error('Could not establish connection. Receiving end does not exist.'))).toMatch(/Reload it/);
     expect(describeError(undefined)).toBe('Something went wrong.');
+  });
+});
+
+describe('a wrong password (#397)', () => {
+  it("says so, rather than that the sign-in ended", () => {
+    const wrong = new ApiError(401, 'wrong email or password');
+    expect(describeError(wrong, "Couldn't connect to Wera")).toBe("Couldn't connect to Wera. Wrong email or password.");
+    expect(isSignedOut(wrong)).toBe(false);
+    expect(describeError(new ApiError(401, 'not signed in'))).toMatch(/sign-in has ended/);
+    expect(isSignedOut(new ApiError(401, 'not signed in'))).toBe(true);
   });
 });

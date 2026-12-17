@@ -10,12 +10,14 @@ import { learnedDetails } from '../shared/details';
 import type { LearnedAnswer } from '../shared/learn';
 import { briefOf, PAST_APPLIED, type BadgeQuery, type BadgeResult, type JobConfirmed, type JobRequest, type JobContext, type SkillsMatch, type SubmitReply } from '../shared/jobs';
 import { log } from '../shared/log';
+import { wrongCredentials } from '../shared/errors';
 import { loadFlow, saveFlow } from '../shared/flow';
 import { clearProfileCache, loadProfileCache } from '../shared/profileCache';
 import { loadSettings } from '../shared/settings';
 import { submitEventName } from './submitName';
-import { loadSession, notePage, recentTabJob, rememberTabJob, tabJob, tabPages as pages } from '../shared/storage';
+import { loadSession, notePage, saveSession, recentTabJob, rememberTabJob, tabJob, tabPages as pages } from '../shared/storage';
 import { hostOf, originOf, siteOf } from '../shared/url';
+import { isJobSiteHost } from '../shared/jobSites';
 import type { FieldPurpose } from '../shared/types';
 import { quickSkillScore } from '../shared/quickSkillScore';
 
@@ -26,16 +28,43 @@ const SEND_TTL = 5 * 60_000;
 /** The signed-in API (null when signed out), telling open dashboards what changed. */
 export async function signedInApi(): Promise<WeraApi | null> {
   const s = await loadSession();
-  return s ? new WeraApi(s.server, s.token, undefined, (path) => void notifyDashboard(s.server, path)) : null;
+  if (!s) return null;
+  const fetcher: typeof fetch = async (...a) => {
+    const res = await fetch(...a);
+    if (res.status === 401) void sessionRefused(s.token, res.clone());
+    return res;
+  };
+  return new WeraApi(s.server, s.token, fetcher, (path) => void notifyDashboard(s.server, path));
+}
+
+/**
+ * The server no longer takes this browser's key (disconnected in Settings,
+ * the account deleted): forget it and what was kept for it, so every panel
+ * offers sign-in at once and after a reload (#394).
+ */
+async function sessionRefused(token: string, res: Response) {
+  const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+  if (typeof body?.error === 'string' && wrongCredentials(body.error)) return;
+  const now = await loadSession();
+  if (!now || now.token !== token) return;
+  log.warn('session', 'the server refused this browser\'s key: signed out');
+  await saveSession(null);
+  await clearProfileCache();
+  clearBadgeCache();
 }
 
 /** Whether a cross-origin ATS page (URL or title) clearly belongs to the candidate job. */
-function matchesCrossOriginJob(url: string, title: string, job: WeraJob): boolean {
-  if (title && sameRole(title, job.title)) return true;
-  const company = job.company.toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (company.length < 3) return false;
-  const hay = `${url} ${title}`.toLowerCase().replace(/[^a-z0-9]/g, '');
-  return hay.includes(company);
+function matchesCrossOriginJob(url: string, title: string, job: WeraJob, pageCompany = ''): boolean {
+  const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const company = key(job.company);
+  // A page that names its own company is that company's job, never another's (#424).
+  const own = key(pageCompany);
+  if (own.length >= 3 && company.length >= 3 && !own.includes(company) && !company.includes(own)) return false;
+  const named = company.length >= 3 && key(`${url} ${title}`).includes(company);
+  if (named || (own.length >= 3 && own === company)) return true;
+  // A similar title alone counts only on an applicant system, where the Apply button leads (#198):
+  // another job board's posting with a similar title is another job.
+  return !!title && sameRole(title, job.title) && isJobSiteHost(hostOf(url));
 }
 
 /** Multi-job boards where one tab clicks across dozens of distinct roles on the same origin. */
@@ -48,7 +77,7 @@ const MULTI_JOB_BOARD = /(^|\.)(linkedin\.com|indeed\.[a-z.]+|glassdoor\.[a-z.]+
  * for, else the one an autofill in progress is for, else a recent
  * cross-origin Apply redirect whose ATS URL or title matches the job.
  */
-export async function resolveJob(api: WeraApi, tabId: number, url: string, title = '', referrer = ''): Promise<WeraJob | null> {
+export async function resolveJob(api: WeraApi, tabId: number, url: string, title = '', referrer = '', company = ''): Promise<WeraJob | null> {
   const origin = originOf(url);
   const host = hostOf(url);
   const isBoard = MULTI_JOB_BOARD.test(host);
@@ -71,12 +100,12 @@ export async function resolveJob(api: WeraApi, tabId: number, url: string, title
   }
   if (!job && !isBoard && referrer && referrer !== url && originOf(referrer) !== origin) {
     const fromRef = await api.lookup(referrer).then((r) => r.job).catch(() => null);
-    if (fromRef && matchesCrossOriginJob(url, title, fromRef)) job = fromRef;
+    if (fromRef && matchesCrossOriginJob(url, title, fromRef, company)) job = fromRef;
   }
   if (!job && !isBoard) {
     const recent = await recentTabJob(tabId);
     const cand = recent ? await api.job(recent).catch(() => null) : null;
-    if (cand && matchesCrossOriginJob(url, title, cand)) job = cand;
+    if (cand && matchesCrossOriginJob(url, title, cand, company)) job = cand;
   }
   if (job && origin) await rememberTabJob(tabId, origin, job.id);
   return job;
@@ -140,13 +169,13 @@ export async function handleJobRequest(msg: JobRequest, tabId: number, tabUrl: s
       await rememberTabJob(tabId, originOf(tabUrl), msg.jobId);
       return true;
     case 'wera:job-resolve': {
-      const job = api ? await resolveJob(api, tabId, msg.url, msg.title, msg.referrer) : null;
+      const job = api ? await resolveJob(api, tabId, msg.url, msg.title, msg.referrer, msg.company) : null;
       setBadge(tabId, job);
       return job;
     }
     case 'wera:job-context': {
       const draft = (await pages())[tabId]?.draft;
-      const job = api ? await resolveJob(api, tabId, tabUrl, draft?.title).catch(() => null) : null;
+      const job = api ? await resolveJob(api, tabId, tabUrl, draft?.title, '', draft?.company).catch(() => null) : null;
       const posting = draft ? { company: draft.company, title: draft.title, description: draft.description } : null;
       return { jobId: job?.id ?? null, posting: job ? { company: job.company, title: job.title, description: '' } : posting } satisfies JobContext;
     }

@@ -40,7 +40,9 @@ const RULES: [FieldPurpose, RegExp][] = [
   ['linkedin', /linked\s*in/],
   ['github', /git\s*hub/],
   ['twitter', /twitter|\bx\.com\b|\bx \(twitter\)|^x( profile| handle| url)?$/],
-  ['portfolio', /portfolio|personal (web)?site|website|personal url|other (link|url|website)|^url\b|webseite|site web|sitio web/],
+  // "Other links" is the details' other link, never a second copy of the portfolio (#410).
+  ['other_link', /^(any )?other (links?|urls?|websites?|profiles?)\b|^additional (links?|urls?|websites?)\b/],
+  ['portfolio', /portfolio|personal (web)?site|website|personal url|^url\b|webseite|site web|sitio web/],
   ['needs_sponsorship', /^(?!.*\b(sponsored (conference|event|program|organi[sz]ation|team|club|content|post|workshop|hackathon|summit)|sponsor(s|ed) by|marketing sponsorship|corporate sponsorship)\b).*(visa sponsor|employment sponsor|work sponsor|immigration sponsor|h-?1b sponsor|\b(require|need|seeking)s?\b.{0,40}\bsponsor|sponsor(ship)?\b.{0,30}\b(visa|work|employment|immigration|h-?1b|authori[sz]ation|status|now or in the future)|^(visa |work |employment )?sponsorship\??$|parrainage|patrocinio)/],
   // "Will you require a work permit?", "Will you need us to support your immigration case?"; holding one is being authorized.
   ['authorized_to_work', /\b(hold|have|possess)\b.{0,12}\b(valid )?(work|working) permit/],
@@ -87,12 +89,16 @@ const RULES: [FieldPurpose, RegExp][] = [
   ['years_experience', /^(how many )?(total )?years of ((professional|relevant|work|working|industry|full[- ]time|total|paid),? (and )?)*experience( (professional|relevant|work|working|industry|full[- ]time|total|paid)(,? (and )?(professional|relevant|work|working|industry|full[- ]time|total|paid))*)?( do you have)?( in total)?( as an? [a-z /-]{2,40})?\??$|jahre berufserfahrung|berufserfahrung \(jahre\)|annees d.?experience|anos de experiencia|jaren (werk)?ervaring/],
   ['current_title', /current (job )?(title|role|position)|job title|^title\b|aktuelle position|berufsbezeichnung|poste actuel|intitule du poste|cargo actual|puesto actual|huidige functie|functietitel/],
   ['current_company', /current (\(?or (most recent|latest)\)? )?(company|employer)|(most recent|latest) (company|employer)|^company( name)?\b|^employer\b|aktueller arbeitgeber|unternehmen|entreprise actuelle|employeur|empresa actual|empleador|huidige werkgever|\bbedrijf\b/],
-  ['postal_code', /zip|postal|postleitzahl|\bplz\b|code postal|codigo postal|postcode/],
+  ['postal_code', /zip|postal|postleitzahl|\bplz\b|code postal|codigo postal|postcode|\bcep\b/],
   ['address_line2', /address (line )?2|\bapt\b|apartment|^suite\b/],
   // "City, State" asks for a place; its parts may sit inside an address label: "Current Address (Country)".
   ['location', /\bcity\b.{0,14}\b(state|province|country)\b|^(what|which) (city|town)\b|^where do you (currently )?(live|reside)\b/],
   ['country', /\(country\)/],
   ['state', /\((state|province)\b/],
+  // An address's parts: "Home Address City", "Home Address Country" (#405).
+  ['city', /address (city|town)\b/],
+  ['state', /address (state|province|region)\b/],
+  ['country', /address country\b/],
   ['address', /street|address|strasse|adresse|direccion|calle|\badres\b|straat/],
   ['city', /\bcity\b|\btown\b|\bstadt\b|\bwohnort\b|\bville\b|\bciudad\b|woonplaats|\bplaats\b/],
   // "State", not the verb ("Please state why...").
@@ -176,6 +182,8 @@ function generic(f: Field): FieldPurpose | null {
   for (const [src, p] of remoteRules()?.aliases ?? []) {
     if (pattern(src)?.test(f.label)) return p;
   }
+  // Pronouncing a name ("Name Pronunciation") asks how it sounds, whatever the box's autocomplete says (#410).
+  if (/pronounc|pronunc/i.test(f.label)) return f.kind === 'textarea' || f.label.length > 40 ? 'question' : null;
   if (f.autocomplete) {
     for (const tok of f.autocomplete.split(/\s+/)) {
       const p = AUTOCOMPLETE[tok];
@@ -213,10 +221,10 @@ function generic(f: Field): FieldPurpose | null {
   if (/\(other\)|other names?\b|previous (last )?name|former name|maiden/.test(label)) return null;
   // "Authorized to work without sponsorship?" asks both things at once.
   if (/without (the )?(need (for|of) |requiring )?(any )?(employer |visa )?sponsor/.test(label)) return 'authorized_no_sponsorship';
-  // Pronouncing a name, or a yes/no question that mentions a detail ("...with your current employer?"), asks something else.
-  if (/pronounc/.test(label)) return f.kind === 'textarea' || label.length > 40 ? 'question' : null;
   // Asked only when it differs ("Legal name (if different)"): the user knows.
   if (/if (it is |it's )?different|if applicable.*name/.test(label)) return null;
+  // Cisgender and transgender as the choices: the transgender question, however it is worded ("I identify as:", #409).
+  if (f.options.some((o) => /\bcis(gender)?\b/i.test(o.label)) && f.options.some((o) => /\btrans(gender)?\b/i.test(o.label))) return 'transgender';
   // A choice list of races is the race question, whatever its heading says first ("Race: Hispanic or Latino - ...").
   if (f.options.length >= 3 && (f.options.map((o) => o.label.toLowerCase()).join('|').match(/\bwhite\b|\bblack\b|\basian\b|hawaiian|two or more/g) ?? []).length >= 2) return 'race';
   // An open box that asks a question about a detail ("How are you using AI in your current role?") wants an answer, not the detail.

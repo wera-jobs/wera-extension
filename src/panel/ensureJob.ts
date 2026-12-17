@@ -38,15 +38,16 @@ export async function readPageDraft(
   opts: { allowFallback?: boolean } = {},
 ): Promise<JobDraft | null> {
   const data = page.info?.draft ?? page.handle.draft;
-  if (data?.title && data.company) return data;
   const text = page.info?.text ?? '';
+  // The pay the panel shows from the page's text is saved with the job, when its job data names none (#430).
+  if (data?.title && data.company) return data.salary ? data : { ...data, salary: payFromText(data.description || text) };
   const extracted = text.length >= 200
     ? await api.extract(location.href, document.title, text).catch((e: unknown) => {
         log.warn('panel', 'reading the posting failed', e);
         return null;
       })
     : null;
-  if (extracted?.is_job_posting && extracted.title && extracted.company) return extracted;
+  if (extracted?.is_job_posting && extracted.title && extracted.company) return extracted.salary ? extracted : { ...extracted, salary: payFromText(extracted.description || text) };
   if (opts.allowFallback) {
     const local = localDraftOfPage(page);
     if (local.title && local.company && local.description.length >= 200) {

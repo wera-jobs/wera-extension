@@ -215,8 +215,8 @@ function samePlace(real: Option[], value: string): Option | null {
     if (!pNorm) continue;
     const set = new Set<string>([pNorm]);
     const up = part.toUpperCase();
-    if (US_STATES[up]) set.add(norm(US_STATES[up]!));
-    if (CA_PROVINCES[up]) set.add(norm(CA_PROVINCES[up]!));
+    if (US_STATES[up]) set.add(norm(US_STATES[up]));
+    if (CA_PROVINCES[up]) set.add(norm(CA_PROVINCES[up]));
     // Bidirectional: full US state / Canadian province name -> 2-letter code.
     for (const [abbr, full] of [...Object.entries(US_STATES), ...Object.entries(CA_PROVINCES)]) {
       if (norm(full) === pNorm) set.add(abbr.toLowerCase());
@@ -395,7 +395,14 @@ function meaningOption(real: Option[], value: string, purpose: FieldPurpose | nu
       if (!isValue.test(v)) continue;
       // The first meaning the value has is the only one: "I am not a protected veteran"
       // must never fall through to the option for "protected veteran".
-      return answers.find((o) => isOption.test(o.label.toLowerCase().trim())) ?? null;
+      const hits = answers.filter((o) => isOption.test(o.label.toLowerCase().trim()));
+      // UK-style lists split a group into backgrounds ("Asian or Asian British: Bangladeshi",
+      // "...: Indian"): "Asian" names none of them, so the user picks (#407).
+      if (purpose === 'race' && hits.length > 1) {
+        const broad = hits.filter((o) => !/[:–—]|\s-\s/.test(o.label));
+        return broad.length === 1 ? broad[0]! : null;
+      }
+      return hits[0] ?? null;
     }
   }
   if (purpose === 'degree' || purpose === 'edu_degree') {
@@ -474,6 +481,12 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
   }
   const real = options.filter((o) => norm(o.label) !== '' && !isPlaceholderOption(o.label));
   if (!value) return null;
+  // A place's fallback, the state or country alone ("Texas"), is that place itself, never
+  // a town named after it ("Texas City, Texas") (#406).
+  if (purpose === 'location' && !value.includes(',')) {
+    const v = norm(value);
+    return real.find((o) => norm(o.label.split(',')[0] ?? '') === v) ?? null;
+  }
   // The school as written first ("Texas A&M University" may be in the list as is), then its full name.
   if (!expanded && (purpose === 'school' || purpose === 'edu_school')) {
     const full = schoolFullName(value);
@@ -482,6 +495,12 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
   if (purpose === 'veteran') return veteranOption(real, value);
   const v = norm(value);
   if (v === 'decline' || (purpose && SELF_ID.has(purpose) && DECLINE.test(value))) return real.find((o) => DECLINE.test(o.label)) ?? null;
+  // "I identify as: Cisgender / Transgender": no is cisgender (#409).
+  if (purpose === 'transgender' && (v === 'yes' || v === 'no')) {
+    const word = v === 'yes' ? /^(i am |i identify as )?trans(gender)?\b/ : /^(i am |i identify as )?cis(gender)?\b/;
+    const hit = real.find((o) => word.test(norm(o.label)));
+    if (hit) return hit;
+  }
   if (v === 'yes' || v === 'no') {
     const answers = real.filter((o) => !DECLINE.test(o.label));
     const wordRe = v === 'yes' ? YES_OPTION : NO_OPTION;
@@ -528,7 +547,7 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
     // Match exact state label, option value, or dash/parenthetical segments ("VA - Virginia", "Virginia (VA)") without matching "WV - West Virginia" for "VA".
     const stateHit = real.find((o) => {
       if (wanted.has(norm(o.label)) || wanted.has(norm(o.value))) return true;
-      const parts = o.label.split(/\s*[-–—|()\/]+\s*/).map((p) => norm(p)).filter(Boolean);
+      const parts = o.label.split(/\s*[-–—|()/]+\s*/).map((p) => norm(p)).filter(Boolean);
       return parts.some((p) => wanted.has(p));
     });
     if (stateHit) return stateHit;
@@ -709,8 +728,8 @@ export function searchText(value: string, purpose: FieldPurpose | null): string 
   if (v === 'yes' || v === 'no') return v === 'yes' ? 'Yes' : 'No';
   if (purpose === 'state') {
     const up = value.trim().toUpperCase();
-    if (US_STATES[up]) return US_STATES[up]!;
-    if (CA_PROVINCES[up]) return CA_PROVINCES[up]!;
+    if (US_STATES[up]) return US_STATES[up];
+    if (CA_PROVINCES[up]) return CA_PROVINCES[up];
   }
   // Place searches find "Dallas" more often than "Dallas, TX".
   if (purpose === 'location' || purpose === 'city') return value.split(',')[0]!.trim();

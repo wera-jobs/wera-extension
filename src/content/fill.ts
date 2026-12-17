@@ -8,6 +8,7 @@ import { ariaChecked, deepQueryAll, type Field, hostOf, isHidden, isPressed, isR
 import { isPlaceholderOption, isProperName, matchOption, schoolFullName, searchText } from './match';
 import { norm } from './places';
 import { alternatives, choicesOf, firstChoice, formatFor } from './values';
+import { DIAL_CODE_ONLY } from './phone';
 
 /** Types a search into a dropdown's box: input only, no change or blur (which would close and clear the list). */
 function typeSearch(el: HTMLInputElement, value: string) {
@@ -566,8 +567,9 @@ export async function enterValue(f: Field, purpose: FieldPurpose | null, value: 
         return;
       }
       const el = f.el as HTMLInputElement;
-      value = firstChoice(value);
-      if (el.value.trim() && (!overwrite || el.value === value)) {
+      // A typed answer never starts or ends with a space (Workable's ' 2 weeks', #423).
+      value = firstChoice(value).trim();
+      if (el.value.trim() && (!overwrite || el.value === value) && !(purpose === 'phone' && DIAL_CODE_ONLY.test(el.value.trim()))) {
         res.status = 'already';
         res.value = el.value;
         return;

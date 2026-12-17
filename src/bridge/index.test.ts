@@ -60,6 +60,22 @@ describe('the dashboard theme', () => {
     stop();
   });
 
+  it('passes System on, though the page looks the same (#399)', async () => {
+    const set = vi.fn(async () => {});
+    vi.stubGlobal('chrome', { runtime: { id: 'x' }, storage: { local: { set } } });
+    const { syncTheme } = await import('./index');
+    localStorage.setItem('wera-theme', 'dark');
+    document.documentElement.dataset.theme = 'dark';
+    const stop = syncTheme(document);
+    expect(set).toHaveBeenLastCalledWith({ 'wera.theme': 'dark' });
+    // Settings > System on a dark computer: only the storage changes.
+    localStorage.setItem('wera-theme', 'system');
+    document.body.click();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(set).toHaveBeenLastCalledWith({ 'wera.theme': 'system' });
+    stop();
+  });
+
   it('stops following once the extension is reloaded', async () => {
     const set = vi.fn(async () => {});
     const runtime: { id?: string } = { id: 'x' };

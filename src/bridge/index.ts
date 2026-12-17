@@ -25,7 +25,21 @@ export function syncTheme(doc: Document): () => void {
   save();
   // Changing it in Settings re-themes the page: data-theme changes.
   obs.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  return () => obs.disconnect();
+  // Picking System while it looks the same changes only the dashboard's storage, which tells no
+  // one on its own page: read it again after each click and when the tab is left (#399).
+  const later = () => void setTimeout(save, 50);
+  const view = doc.defaultView;
+  doc.addEventListener('click', later, true);
+  doc.addEventListener('change', later, true);
+  doc.addEventListener('visibilitychange', save);
+  view?.addEventListener('pagehide', save);
+  return () => {
+    obs.disconnect();
+    doc.removeEventListener('click', later, true);
+    doc.removeEventListener('change', later, true);
+    doc.removeEventListener('visibilitychange', save);
+    view?.removeEventListener('pagehide', save);
+  };
 }
 
 declare global {

@@ -29,8 +29,10 @@ export type PanelEvent =
   | { type: 'wera:frame-event'; frameId: number; event: ContentEvent }
   | { type: 'wera:job-changed'; job: WeraJob; applied: boolean };
 
-const SCORE_TRIES = 12;
-const SCORE_WAIT = 3000;
+// A score comes in seconds when the server scores at once, in minutes when it is busy: look often
+// at first, then less often, for about ten minutes (#425).
+const SCORE_TRIES = 40;
+const scoreWait = (i: number) => (i < 10 ? 3000 : i < 30 ? 15_000 : 30_000);
 
 /**
  * The page the panel sits on and its job in Wera: read when the panel
@@ -48,7 +50,7 @@ export function usePanelPage(handle: PageHandle, signedIn: boolean, formFrames =
     setState((s) => ({ ...s, loading: true, error: '' }));
     try {
       const info = await frames('read');
-      const job = signedIn ? await sendSafe<WeraJob | null>({ type: 'wera:job-resolve', url: location.href, title: handle.title || info.draft?.title || '', referrer: document.referrer }) : null;
+      const job = signedIn ? await sendSafe<WeraJob | null>({ type: 'wera:job-resolve', url: location.href, title: handle.title || info.draft?.title || '', referrer: document.referrer, company: info.draft?.company || handle.company || '' }) : null;
       if (mine === run.current) {
         setState((s) => ({
           ...s,
@@ -124,7 +126,7 @@ export function usePanelPage(handle: PageHandle, signedIn: boolean, formFrames =
     const mine = ++scoring.current;
     void (async () => {
       for (let i = 0; i < SCORE_TRIES && mine === scoring.current; i++) {
-        await new Promise((r) => setTimeout(r, SCORE_WAIT));
+        await new Promise((r) => setTimeout(r, scoreWait(i)));
         const now = await sendSafe<WeraJob | null>({ type: 'wera:job-resolve', url: location.href, title: job.title });
         if (mine !== scoring.current || now?.id !== job.id) return;
         setState((s) => (s.job?.id === job.id ? { ...s, job: { ...s.job, ...now } } : s));

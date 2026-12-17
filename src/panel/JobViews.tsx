@@ -6,7 +6,7 @@ import { localDraftOfPage, readPageDraft } from './ensureJob';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { Ban, Bookmark, ChevronDown, FileText, PartyPopper, Send, Sparkles, X, Zap } from 'lucide-react';
-import type { ApplicationStatus, JobH1B, JobKeywords, ResumeSummary, WeraApi, WeraJob } from '../shared/api';
+import { ApiError, type ApplicationStatus, type JobH1B, type JobKeywords, type ResumeSummary, type WeraApi, type WeraJob } from '../shared/api';
 import type { JobDraft } from '../shared/types';
 import { describeError } from '../shared/errors';
 import { applyingSince, markApplying } from '../shared/flow';
@@ -306,7 +306,9 @@ export function Posting({ api, page, tabId, onUseForm, addRequest, onAddDone }: 
       }
     } catch (e) {
       log.warn('posting', 'saving the job failed', e);
-      setReview({ draft: handDraft(page), read: false });
+      // The server away or refusing is no reason to type the job in: say so, Save tries again (#426).
+      if (e instanceof ApiError && (e.status === 0 || e.status >= 500 || e.status === 429 || e.status === 401 || /public web/.test(e.message))) setError(describeError(e, "Couldn't save this job"));
+      else setReview({ draft: handDraft(page), read: false });
     } finally {
       setBusy('');
     }
