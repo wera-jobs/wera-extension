@@ -591,7 +591,10 @@ export function collectFields(page: ParentNode, found?: Trap[], readonly = false
     if (type === 'search' && !isSearchCombobox) continue;
     const isReadonlyCombobox = input.readOnly && (node.getAttribute('role') === 'combobox' || node.getAttribute('aria-haspopup') === 'listbox');
     if (input.disabled || (input.readOnly && !isReadonlyCombobox)) continue;
-    if (type !== 'file' && isHidden(node)) continue;
+    // A radio hidden from screen readers inside a visible role="radio" or label is the real
+    // control behind a drawn one (Workable's Yes/No, #417): the drawn one is what people see.
+    const face = (type === 'radio' || type === 'checkbox') && node.getAttribute('aria-hidden') === 'true' ? node.closest('[role="radio"], [role="checkbox"], label') : null;
+    if (type !== 'file' && (face ? isHidden(face) : isHidden(node))) continue;
     // Greenhouse search-suggestions pickers pair a visible search input with a hidden sibling carrying the real id/name/required/label[for].
     const hiddenSibling = isSearchCombobox
       ? node.closest('.field, .select-shell, .input-wrapper, [class*="select" i], [class*="field" i]')?.querySelector<HTMLInputElement>('input[type="hidden"][id], input[type="hidden"][name]')

@@ -49,3 +49,20 @@ describe('a date format written in the label (#408)', () => {
     expect(formatFor(el('w'), '2026-12-16', 'today')).toBe('2026-12-16');
   });
 });
+
+describe('Workable Yes/No questions (#417)', () => {
+  it('collects radios hidden from screen readers inside a drawn radio', () => {
+    document.body.innerHTML = `<fieldset role="radiogroup"><legend>Are you eligible to work in the country you are applying?</legend>
+      <div role="radio"><label><input type="radio" aria-hidden="true" tabindex="-1" name="CA_10628" value="true">YES</label></div>
+      <div role="radio"><label><input type="radio" aria-hidden="true" tabindex="-1" name="CA_10628" value="false">NO</label></div></fieldset>`;
+    const f = collectFields(document);
+    expect(f).toHaveLength(1);
+    expect(f[0]!.kind).toBe('radio');
+    expect(f[0]!.options.map((o) => o.label)).toEqual(['YES', 'NO']);
+    expect(classify(f[0]!)).toBe('authorized_to_work');
+  });
+  it('still skips radios whose drawn face is hidden', () => {
+    document.body.innerHTML = `<div aria-hidden="true"><div role="radio"><label><input type="radio" aria-hidden="true" name="x" value="1">A</label></div></div>`;
+    expect(collectFields(document)).toHaveLength(0);
+  });
+});
