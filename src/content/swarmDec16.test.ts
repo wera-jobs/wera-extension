@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { matchOption } from './match';
 import { formatFor } from './values';
 import { readLeverJob } from './sites/lever';
+import { boardList, jobSummary, ownApplicationForm, pageKind, plainCompany } from './detect';
 import { classify } from './classify';
 import { collectFields } from './fields';
 import type { Option } from './fields';
@@ -79,5 +80,39 @@ describe('Lever postings (#411)', () => {
       <div class="section-wrapper"><form id="application-form"><input name="name"></form></div>`;
     const d = readLeverJob(doc, url)!;
     expect(d).toMatchObject({ title: 'Backend Software Engineer - Application Development', company: 'Palantir Technologies', location: 'New York, NY', work_mode: 'hybrid', employment_type: 'full_time', department: 'Dev' });
+  });
+});
+
+describe('reading the company and the page (#413, #415, #428)', () => {
+  const at = (url: string, html: string) => new JSDOM(`<!doctype html>${html}`, { url }).window.document;
+
+  it('treats a company job list as no job and no form (#413)', () => {
+    expect(boardList('https://jobs.ashbyhq.com/ramp')).toBe(true);
+    expect(boardList('https://jobs.ashbyhq.com/modal/')).toBe(true);
+    expect(boardList('https://jobs.lever.co/palantir')).toBe(true);
+    expect(boardList('https://jobs.ashbyhq.com/ramp/1c8a3b3e-0000-4000-8000-000000000000')).toBe(false);
+    expect(boardList('https://jobs.ashbyhq.com/ramp/1c8a3b3e-0000-4000-8000-000000000000/application')).toBe(false);
+    expect(boardList('https://boards.greenhouse.io/embed/job_app')).toBe(false);
+    const doc = at('https://jobs.ashbyhq.com/ramp', `<title>Ramp</title><h1>Open Positions (186)</h1>
+      <label for="d">Department</label><select id="d"><option>Data (0)</option></select>
+      <label for="l">Location</label><select id="l"><option>Remote (US) (0)</option></select>
+      <label for="t">Location Type</label><select id="t"><option>Remote (0)</option></select>`);
+    expect(ownApplicationForm(doc)).toBe(false);
+    expect(pageKind(doc)).toBeNull();
+  });
+
+  it('reads the company of a SmartRecruiters one-click link (#415)', () => {
+    const doc = at('https://jobs.smartrecruiters.com/oneclick-ui/company/DevotedHealth/publication/0153ae07-285b-47ea-a3aa-13cd4820ef6a?dcr_ci=DevotedHealth', '<title>Apply</title><h1>Full Time Nurse Practitioner</h1>');
+    expect(jobSummary(doc).company).toBe('Devoted Health');
+  });
+
+  it('drops "Careers at" from a careers site name (#428)', () => {
+    expect(plainCompany('Careers at Airbnb')).toBe('Airbnb');
+    expect(plainCompany('Acme Careers')).toBe('Acme');
+    expect(plainCompany('Jobs at Figma')).toBe('Figma');
+    expect(plainCompany('Careerbuilder')).toBe('Careerbuilder');
+    const doc = at('https://careers.airbnb.com/positions/7662244', `<title>Senior Data Scientist, Guest &amp; Host - Careers at Airbnb</title>
+      <meta property="og:site_name" content="Careers at Airbnb"><h1>Senior Data Scientist, Guest &amp; Host</h1>`);
+    expect(jobSummary(doc)).toEqual({ title: 'Senior Data Scientist, Guest & Host', company: 'Airbnb' });
   });
 });
