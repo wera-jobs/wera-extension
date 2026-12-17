@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.27.1](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.27.0...wera-extension-v0.27.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **assist:** open the picker when /wera is typed in a rich-text box ([e18cdf8](https://github.com/wera-jobs/wera-extension/commit/e18cdf85dc50052ffdb50bd1849be438bc03e1f6)), refs [#427](https://github.com/wera-jobs/wera-extension/issues/427)
+* **autofill,panel:** keep job-site passwords on 401 sign-in, fix /wera position, readonly comboboxes, Queue Review, and Workday/match regressions ([f96f094](https://github.com/wera-jobs/wera-extension/commit/f96f0941bebd6d9216f1c8b227748f66343f3638))
+* **autofill,panel:** v0.27.1 swarm patch ([#386](https://github.com/wera-jobs/wera-extension/issues/386)-[#390](https://github.com/wera-jobs/wera-extension/issues/390)) ([bcb02e5](https://github.com/wera-jobs/wera-extension/commit/bcb02e556e48a8220fea1df9ab23c575829b7a29))
+* **autofill:** answer 'employed by &lt;company&gt;' from the resume ([a69f911](https://github.com/wera-jobs/wera-extension/commit/a69f9111d61cdeb84fea1b135d27e7c02f9ea926)), refs [#403](https://github.com/wera-jobs/wera-extension/issues/403)
+* **autofill:** collect Workable's Yes/No questions ([f282464](https://github.com/wera-jobs/wera-extension/commit/f282464c062c75045cea13a54bd5d599b80df91b)), refs [#417](https://github.com/wera-jobs/wera-extension/issues/417)
+* **autofill:** fill a phone box that shows only its picker's dial code ([96b5eac](https://github.com/wera-jobs/wera-extension/commit/96b5eac83063fcf16ae31de93046f9ca6b6b7eea)), refs [#418](https://github.com/wera-jobs/wera-extension/issues/418)
+* **autofill:** fill dates in the order the label asks ([6d38dcc](https://github.com/wera-jobs/wera-extension/commit/6d38dcc3f3e9899c431dc74f24edc04ab20b6ca6)), refs [#408](https://github.com/wera-jobs/wera-extension/issues/408)
+* **autofill:** know a job abroad from its city, title or AI read ([48f4542](https://github.com/wera-jobs/wera-extension/commit/48f454258e651ed61beee9bd516d5a53fad8b3d4))
+* **autofill:** leave UK ethnicity backgrounds and read cisgender choices ([9267d6b](https://github.com/wera-jobs/wera-extension/commit/9267d6bed69f918bb4cb666202d0084fc1147e51))
+* **autofill:** never pick a town named for the user's state ([e762601](https://github.com/wera-jobs/wera-extension/commit/e762601c69e95cfca6a9696dd656d0b3e5d4a180)), refs [#406](https://github.com/wera-jobs/wera-extension/issues/406)
+* **autofill:** read address parts, name pronunciation and other links ([472a53b](https://github.com/wera-jobs/wera-extension/commit/472a53bf9d5b09f63cede39acc040884f4de0662))
+* **autofill:** read Personio's required marks, trim typed answers ([78fe27c](https://github.com/wera-jobs/wera-extension/commit/78fe27c9e02e2e92f2896dfb69f313499e6f68f2)), refs [#423](https://github.com/wera-jobs/wera-extension/issues/423)
+* **background:** never give a tab another company's saved job ([a27e9df](https://github.com/wera-jobs/wera-extension/commit/a27e9df8ea7e88f8811af82b70dd19a8d39bc478)), refs [#424](https://github.com/wera-jobs/wera-extension/issues/424)
+* **background:** open Wera on install and when the icon can't show the panel ([9f29086](https://github.com/wera-jobs/wera-extension/commit/9f290867a32ffb2ec240aa4e9eae6237bd2e4f9d)), refs [#396](https://github.com/wera-jobs/wera-extension/issues/396)
+* **background:** sign out when the server refuses this browser's key ([d082b22](https://github.com/wera-jobs/wera-extension/commit/d082b22fcaefed0c287899b8cc25b4b06928560d)), refs [#394](https://github.com/wera-jobs/wera-extension/issues/394)
+* **bridge:** pass the dashboard's System theme to the panel ([14a28ec](https://github.com/wera-jobs/wera-extension/commit/14a28ec5015b8b81ec0df5f6084d6249dced48d1)), refs [#399](https://github.com/wera-jobs/wera-extension/issues/399)
+* **content:** read Breezy postings from the page ([2e7b8cb](https://github.com/wera-jobs/wera-extension/commit/2e7b8cbae9e3a0ffd57b56fc2d7018d24595cf63)), refs [#422](https://github.com/wera-jobs/wera-extension/issues/422)
+* **content:** read Lever postings from the page ([41fa0ef](https://github.com/wera-jobs/wera-extension/commit/41fa0ef67e67e744385ed13affbd581e956e2b82)), refs [#411](https://github.com/wera-jobs/wera-extension/issues/411)
+* **content:** skip job lists, read one-click and careers-site companies ([785e220](https://github.com/wera-jobs/wera-extension/commit/785e220865b70e1712fe2d931c09e6ec0fbcc503))
+* **content:** tell Teamtailor applications from Greenhouse ([b2e7cf9](https://github.com/wera-jobs/wera-extension/commit/b2e7cf93b42f7e658548b7fb42c0fe9975c55f82)), refs [#421](https://github.com/wera-jobs/wera-extension/issues/421)
+* **page:** show the panel on LinkedIn's signed-out job page ([0ddc46d](https://github.com/wera-jobs/wera-extension/commit/0ddc46d8ab77eb44b945fc9886ff0025b56c07e4)), refs [#429](https://github.com/wera-jobs/wera-extension/issues/429)
+* **panel:** keep the pay the panel shows when saving a job ([c12c79d](https://github.com/wera-jobs/wera-extension/commit/c12c79d1a6295ebc9d58a8028f4288460b0c5ad2)), refs [#430](https://github.com/wera-jobs/wera-extension/issues/430)
+* **panel:** refuse server addresses that name no host ([b8fd854](https://github.com/wera-jobs/wera-extension/commit/b8fd854d7e5fe83a6af2a9838d3ff1007a2a84a3)), refs [#400](https://github.com/wera-jobs/wera-extension/issues/400)
+* **panel:** save a page's job once, however many steps ask ([fddd883](https://github.com/wera-jobs/wera-extension/commit/fddd883961c11e79b8d8146cb1bc0b4deaaf1b0f)), refs [#412](https://github.com/wera-jobs/wera-extension/issues/412)
+* **panel:** say 'wrong email or password' when sign-in fails ([a8ca2c9](https://github.com/wera-jobs/wera-extension/commit/a8ca2c9889a5d1f8110e64859d6694c7260e9e7f)), refs [#397](https://github.com/wera-jobs/wera-extension/issues/397)
+* **panel:** say Wera can't be reached when Save fails at the server ([501afb9](https://github.com/wera-jobs/wera-extension/commit/501afb9831e65f4d133aa13114d9522e352d7744)), refs [#426](https://github.com/wera-jobs/wera-extension/issues/426)
+* **panel:** show no job header on a page that holds no job ([5fd5482](https://github.com/wera-jobs/wera-extension/commit/5fd5482d0523826aa8946f401bffc12580a9c5ac)), refs [#401](https://github.com/wera-jobs/wera-extension/issues/401)
+* **panel:** step aside while a site's modal dialog is open ([48e5133](https://github.com/wera-jobs/wera-extension/commit/48e5133789699db59066efe88548641a0c24fa36)), refs [#419](https://github.com/wera-jobs/wera-extension/issues/419)
+* **panel:** tell a new account to add a resume before Autofill ([597768f](https://github.com/wera-jobs/wera-extension/commit/597768f344c89e2d75cf15fe24afa9ad7f2c0a94)), refs [#395](https://github.com/wera-jobs/wera-extension/issues/395)
+* **panel:** use the typed server for Connect, offer reset only with email ([628a277](https://github.com/wera-jobs/wera-extension/commit/628a2777efb961dcd79b13f3db7f82e5a739aefc))
+* **panel:** wait for the AI score for minutes, not 36 seconds ([f3a8923](https://github.com/wera-jobs/wera-extension/commit/f3a892362188e21b4d6edda7cf3d94b94b6fd525)), refs [#425](https://github.com/wera-jobs/wera-extension/issues/425)
+* swarm Dec 16 extension fixes ([02b7040](https://github.com/wera-jobs/wera-extension/commit/02b70401cf9a441c3fcfda2a0c11ba531d5f9945))
+
 ## [0.27.0](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.26.4...wera-extension-v0.27.0) (2026-12-16)
 
 
