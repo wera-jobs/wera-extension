@@ -343,6 +343,13 @@ describe('on a page', () => {
     await vi.waitFor(() => expect(sent.some((m) => m.type === 'wera:panel-ensure')).toBe(true));
   });
 
+  it('brings the panel to LinkedIn\'s signed-out job page, which has no pane for the card (#429)', async () => {
+    const sent = fakeChrome();
+    const guest = new JSDOM(`<!doctype html><title>Booz Allen Hamilton hiring Data Scientist, Senior</title><body><section class="top-card-layout">${posting}</section></body>`, { url: 'https://www.linkedin.com/jobs/view/data-scientist-senior-at-booz-allen-hamilton-4488641159', pretendToBeVisual: true });
+    run(guest.window.document, 5);
+    await vi.waitFor(() => expect(sent.some((m) => m.type === 'wera:panel-ensure')).toBe(true));
+  });
+
   it('stays away on a site the user turned Wera off on', async () => {
     const sent = fakeChrome({ state: 'off' }, { 'wera.hiddenSites': { [location.hostname]: 1 } });
     document.body.innerHTML = posting;

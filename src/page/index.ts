@@ -6,6 +6,7 @@
 import { findApply, isNotJobSite, jobSummary, pageDocument, pageKind, type PageKind } from '../content/detect';
 import { watchBoardBadges } from '../content/boardBadges';
 import { linkedInBrowsing, watchLinkedInCard } from '../content/linkedinCard';
+import { linkedInDetailPane } from '../content/sites/linkedin';
 import { isJobSearchUrl } from '../content/urls';
 import { readJobPosting } from '../content/jsonld';
 import { ENTRY_PURPOSES } from '../content/entries';
@@ -187,8 +188,10 @@ export function watchForJobs(doc: Document, delay = 1200): () => void {
       askedFor = seenKey;
       void ask({ type: 'wera:job-seen', kind, draft: handle.draft });
       // Browsing LinkedIn's jobs, the inline card stands in for the panel (#301); its Easy
-      // Apply form, or the toolbar button, still brings the panel.
-      if (!(kind === 'posting' && linkedInBrowsing(doc.location.href))) void sendSafe({ type: 'wera:panel-ensure' });
+      // Apply form, or the toolbar button, still brings the panel. The signed-out job page has
+      // no detail pane for the card: the panel shows there (#429).
+      const cardHere = kind === 'posting' && linkedInBrowsing(doc.location.href) && !!linkedInDetailPane(shown);
+      if (!cardHere) void sendSafe({ type: 'wera:panel-ensure' });
     }
   };
   const schedule = () => {
