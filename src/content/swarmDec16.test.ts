@@ -141,3 +141,12 @@ describe('work rights for a job abroad (#404, #414)', () => {
     expect(planForm(document, me, { jobLocation: 'Dallas, TX' }).fields[0]!.value).toBe('Yes');
   });
 });
+
+describe('a place list (#406)', () => {
+  it('takes the state as a fallback only as itself, never a town named for it', () => {
+    const value = 'Dallas, TX || Texas || United States';
+    expect(matchOption(opts('Texas City, Texas, United States', 'Texas, United States'), value, 'location')?.label).toBe('Texas, United States');
+    expect(matchOption(opts('Texas City, Texas, United States'), value, 'location')).toBeNull();
+    expect(matchOption(opts('Texas City, Texas, United States', 'Dallas, Texas, United States'), value, 'location')?.label).toBe('Dallas, Texas, United States');
+  });
+});

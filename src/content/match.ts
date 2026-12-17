@@ -481,6 +481,12 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
   }
   const real = options.filter((o) => norm(o.label) !== '' && !isPlaceholderOption(o.label));
   if (!value) return null;
+  // A place's fallback, the state or country alone ("Texas"), is that place itself, never
+  // a town named after it ("Texas City, Texas") (#406).
+  if (purpose === 'location' && !value.includes(',')) {
+    const v = norm(value);
+    return real.find((o) => norm(o.label.split(',')[0] ?? '') === v) ?? null;
+  }
   // The school as written first ("Texas A&M University" may be in the list as is), then its full name.
   if (!expanded && (purpose === 'school' || purpose === 'edu_school')) {
     const full = schoolFullName(value);
