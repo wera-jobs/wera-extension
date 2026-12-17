@@ -17,6 +17,7 @@ import { loadSettings } from '../shared/settings';
 import { submitEventName } from './submitName';
 import { loadSession, notePage, saveSession, recentTabJob, rememberTabJob, tabJob, tabPages as pages } from '../shared/storage';
 import { hostOf, originOf, siteOf } from '../shared/url';
+import { isJobSiteHost } from '../shared/jobSites';
 import type { FieldPurpose } from '../shared/types';
 import { quickSkillScore } from '../shared/quickSkillScore';
 
@@ -53,12 +54,17 @@ async function sessionRefused(token: string, res: Response) {
 }
 
 /** Whether a cross-origin ATS page (URL or title) clearly belongs to the candidate job. */
-function matchesCrossOriginJob(url: string, title: string, job: WeraJob): boolean {
-  if (title && sameRole(title, job.title)) return true;
-  const company = job.company.toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (company.length < 3) return false;
-  const hay = `${url} ${title}`.toLowerCase().replace(/[^a-z0-9]/g, '');
-  return hay.includes(company);
+function matchesCrossOriginJob(url: string, title: string, job: WeraJob, pageCompany = ''): boolean {
+  const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const company = key(job.company);
+  // A page that names its own company is that company's job, never another's (#424).
+  const own = key(pageCompany);
+  if (own.length >= 3 && company.length >= 3 && !own.includes(company) && !company.includes(own)) return false;
+  const named = company.length >= 3 && key(`${url} ${title}`).includes(company);
+  if (named || (own.length >= 3 && own === company)) return true;
+  // A similar title alone counts only on an applicant system, where the Apply button leads (#198):
+  // another job board's posting with a similar title is another job.
+  return !!title && sameRole(title, job.title) && isJobSiteHost(hostOf(url));
 }
 
 /** Multi-job boards where one tab clicks across dozens of distinct roles on the same origin. */
@@ -71,7 +77,7 @@ const MULTI_JOB_BOARD = /(^|\.)(linkedin\.com|indeed\.[a-z.]+|glassdoor\.[a-z.]+
  * for, else the one an autofill in progress is for, else a recent
  * cross-origin Apply redirect whose ATS URL or title matches the job.
  */
-export async function resolveJob(api: WeraApi, tabId: number, url: string, title = '', referrer = ''): Promise<WeraJob | null> {
+export async function resolveJob(api: WeraApi, tabId: number, url: string, title = '', referrer = '', company = ''): Promise<WeraJob | null> {
   const origin = originOf(url);
   const host = hostOf(url);
   const isBoard = MULTI_JOB_BOARD.test(host);
@@ -94,12 +100,12 @@ export async function resolveJob(api: WeraApi, tabId: number, url: string, title
   }
   if (!job && !isBoard && referrer && referrer !== url && originOf(referrer) !== origin) {
     const fromRef = await api.lookup(referrer).then((r) => r.job).catch(() => null);
-    if (fromRef && matchesCrossOriginJob(url, title, fromRef)) job = fromRef;
+    if (fromRef && matchesCrossOriginJob(url, title, fromRef, company)) job = fromRef;
   }
   if (!job && !isBoard) {
     const recent = await recentTabJob(tabId);
     const cand = recent ? await api.job(recent).catch(() => null) : null;
-    if (cand && matchesCrossOriginJob(url, title, cand)) job = cand;
+    if (cand && matchesCrossOriginJob(url, title, cand, company)) job = cand;
   }
   if (job && origin) await rememberTabJob(tabId, origin, job.id);
   return job;
@@ -163,13 +169,13 @@ export async function handleJobRequest(msg: JobRequest, tabId: number, tabUrl: s
       await rememberTabJob(tabId, originOf(tabUrl), msg.jobId);
       return true;
     case 'wera:job-resolve': {
-      const job = api ? await resolveJob(api, tabId, msg.url, msg.title, msg.referrer) : null;
+      const job = api ? await resolveJob(api, tabId, msg.url, msg.title, msg.referrer, msg.company) : null;
       setBadge(tabId, job);
       return job;
     }
     case 'wera:job-context': {
       const draft = (await pages())[tabId]?.draft;
-      const job = api ? await resolveJob(api, tabId, tabUrl, draft?.title).catch(() => null) : null;
+      const job = api ? await resolveJob(api, tabId, tabUrl, draft?.title, '', draft?.company).catch(() => null) : null;
       const posting = draft ? { company: draft.company, title: draft.title, description: draft.description } : null;
       return { jobId: job?.id ?? null, posting: job ? { company: job.company, title: job.title, description: '' } : posting } satisfies JobContext;
     }

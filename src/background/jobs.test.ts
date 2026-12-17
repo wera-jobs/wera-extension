@@ -222,6 +222,21 @@ describe('job requests in the background', () => {
     expect(await handleJobRequest({ type: 'wera:job-resolve', url: workdayUrl, title: 'SRE - Acme', referrer: URL1 }, 8, workdayUrl)).toMatchObject({ id: 9 });
   });
 
+  it('never takes another company\'s job from the tab that opened this one (#424)', async () => {
+    setup();
+    const lookups = fetch as unknown as ReturnType<typeof vi.fn<(url: string) => Promise<Response>>>;
+    const kpmg = { ...base, company: 'KPMG', title: 'Data Scientist- Associate' };
+    lookups.mockImplementation((url) => Promise.resolve(new Response(JSON.stringify(url.includes(encodeURIComponent(URL1)) ? { job: kpmg } : { job: null }), { status: 200 })));
+    const builtin = 'https://builtin.com/job/data-scientist-open-level/13656041';
+    // A job board page with a similar title and its own company: not KPMG's job.
+    expect(await handleJobRequest({ type: 'wera:job-resolve', url: builtin, title: 'Data Scientist (Open Level)', referrer: URL1, company: 'Formation Bio' }, 9, builtin)).toBeNull();
+    // A similar title alone, off an applicant system: not enough either.
+    expect(await handleJobRequest({ type: 'wera:job-resolve', url: builtin, title: 'Data Scientist (Open Level)', referrer: URL1 }, 10, builtin)).toBeNull();
+    // On an applicant system the similar title still carries the job over (#198).
+    const ats = 'https://boards.greenhouse.io/kpmgjobs/jobs/1';
+    expect(await handleJobRequest({ type: 'wera:job-resolve', url: ats, title: 'Data Scientist Associate', referrer: URL1 }, 11, ats)).toMatchObject({ id: 9 });
+  });
+
   it('badges a board\'s cards from one lookup: score, tracker status, sponsorship and early', async () => {
     const { calls } = setup({ found: { ...base, url: 'https://acme.example/careers/7', fit_score: 81, application_status: 'applied', sponsorship: 'yes', early: true } });
     const items = [
