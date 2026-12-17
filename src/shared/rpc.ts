@@ -43,13 +43,15 @@ export type PanelRequest =
   | { type: 'wera:open-next'; jobId: number; url: string }
   /** Signed out, the user is connecting through another Wera server's dashboard: its connect page may hand over a key. */
   | { type: 'wera:pending-server'; server: string }
+  /** Whether a Wera server can send email (signed out: whether to offer "Forgot password?", #398). */
+  | { type: 'wera:auth-config'; server: string }
   /** The job-site password kept in this browser (see background/vault.ts): read, keep, or make one. */
   /** The job-site password vault: one password per site (#265); 'list' and 'forget' are for Settings. */
   | { type: 'wera:vault'; op: 'get' | 'set' | 'generate' | 'list' | 'forget'; site?: string | null; password?: string };
 
 export const isPanelRequest = (m: unknown): m is PanelRequest => {
   const t = (m as { type?: unknown } | null)?.type;
-  return t === 'wera:api' || t === 'wera:frames' || t === 'wera:sign-in' || t === 'wera:sign-out' || t === 'wera:panel-ensure' || t === 'wera:tab-close' || t === 'wera:open-next' || t === 'wera:pending-server' || t === 'wera:vault';
+  return t === 'wera:api' || t === 'wera:frames' || t === 'wera:sign-in' || t === 'wera:sign-out' || t === 'wera:panel-ensure' || t === 'wera:tab-close' || t === 'wera:open-next' || t === 'wera:pending-server' || t === 'wera:auth-config' || t === 'wera:vault';
 };
 
 export type RpcReply<T = unknown> = { ok: true; value: T } | { ok: false; status: number; error: string };
