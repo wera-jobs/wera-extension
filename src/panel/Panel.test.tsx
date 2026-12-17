@@ -920,6 +920,15 @@ describe('the Wera panel', () => {
     expect(screen.queryByRole('button', { name: /Autofill|Save to Wera/ })).toBeNull();
   });
 
+  it('says the server failed when Save fails there, rather than asking to type the job in (#426)', async () => {
+    fakeBackground({ job: null, api: { addJob: () => { throw new Error('502 Bad Gateway'); } } });
+    render(<App handle={handle('posting')} show={show()} />);
+    await userEvent.click(await screen.findByRole('button', { name: /Save to Wera/ }));
+    expect(await screen.findByText(/Couldn't save this job/)).toBeInTheDocument();
+    expect(screen.queryByText(/couldn't read a job on this page/)).toBeNull();
+    expect(screen.getByRole('button', { name: /Save to Wera/ })).toBeInTheDocument();
+  });
+
   it('signed out on a page that holds no job, shows no job (#401)', async () => {
     fakeBackground({ signedIn: false, info: { draft: null, hasForm: false, jobLike: false } });
     render(<App handle={{ ...handle('posting'), kind: null, title: 'Example Domain', draft: null }} show={show({ opens: 1 })} />);
