@@ -288,7 +288,8 @@ export const ukg: Site = {
 
 export const teamtailor: Site = {
   name: 'Teamtailor',
-  matches: (doc) => /(^|\.)teamtailor\.com$/i.test(doc.location?.hostname ?? ''),
+  // Its own host, or a company's careers domain serving its application frame (#421).
+  matches: (doc) => /(^|\.)teamtailor\.com$/i.test(doc.location?.hostname ?? '') || !!doc.querySelector?.('turbo-frame#application_form'),
   purpose: matchRules([
     [/candidate\[first_name\]|first_name/, 'first_name'],
     [/candidate\[last_name\]|last_name/, 'last_name'],

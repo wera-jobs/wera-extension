@@ -45,8 +45,9 @@ function purpose(f: Field): FieldPurpose | null | undefined {
   return undefined;
 }
 
+// Teamtailor's application is a <turbo-frame id="application_form">: not Greenhouse's (#421).
 export const greenhouse: Site = {
   name: 'Greenhouse',
-  matches: (doc) => /^(job-)?boards(\.eu)?\.greenhouse\.io$/i.test(doc.location?.hostname ?? '') || !!doc.querySelector('#application_form, #grnhse_app form'),
+  matches: (doc) => /^(job-)?boards(\.eu)?\.greenhouse\.io$/i.test(doc.location?.hostname ?? '') || !!doc.querySelector('#application_form:not(turbo-frame), #grnhse_app form'),
   purpose,
 };
