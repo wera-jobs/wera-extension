@@ -123,6 +123,13 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     description: page.info?.draft?.description || page.info?.text || '',
     location: page.job?.location_summary ?? page.job?.location_raw ?? page.info?.draft?.location ?? page.handle.draft?.location ?? '',
   }), [page.job, page.info, page.handle]);
+  // Where the job is, for work-rights questions: its location, what the AI read when it ruled the job
+  // outside the US ("Munich, Germany"), and the title, which often names the city ("... - London, UK")
+  // when the page's location doesn't ("In-Office") (#404, #414).
+  const jobPlace = useMemo(() => {
+    const nonUs = page.job?.exclude_reason?.endsWith('non_us') ? page.job.exclude_evidence ?? '' : '';
+    return [posting.location, nonUs, posting.title].filter(Boolean).join(' | ');
+  }, [posting.location, posting.title, page.job]);
 
   const warn = useCallback((msg: string, cause?: unknown) => {
     log.warn('autofill', msg, cause);
@@ -220,7 +227,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       const profile: Profile = { ...view.applicant, experience: view.experience, education: view.education, skills: view.skills };
       const req: ScanRequest = {
         profile, answers: saved.map((s) => ({ question: s.question, answer: s.answer, company: s.company })),
-        resumeName: file?.name, coverLetter: !!cover?.body, company: posting.company || undefined, jobLocation: posting.location || undefined,
+        resumeName: file?.name, coverLetter: !!cover?.body, company: posting.company || undefined, jobLocation: jobPlace || undefined,
       };
       scanReq.current = req;
       let p = await frames('scan', req);
@@ -255,7 +262,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       setPhase('idle');
       return null;
     }
-  }, [api, jobId, posting.company, posting.description, posting.location, warn]);
+  }, [api, jobId, posting.company, posting.description, jobPlace, warn]);
 
   /**
    * The page's posting as Wera can save it: its job data, else what the
@@ -874,7 +881,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     if (existing.length) return existing;
     try {
       const p = applicant.current ?? (await loadProfileCache(api.dashboardUrl('')))?.view.applicant ?? (await api.applicant()).applicant;
-      const scanned = await frames('scan', { profile: p, answers: bank.current, resumeName: files.current.resume?.name, coverLetter: !!files.current.letter, company: posting.company, jobLocation: posting.location });
+      const scanned = await frames('scan', { profile: p, answers: bank.current, resumeName: files.current.resume?.name, coverLetter: !!files.current.letter, company: posting.company, jobLocation: jobPlace });
       const found = rowsFor(scanned, sources.current, payFromText(posting.description))
         .filter((r) => r.purpose === purpose && (r.kind === 'file' || (purpose === 'cover_letter' && (r.kind === 'textarea' || r.kind === 'text'))));
       return found;
@@ -882,7 +889,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       if (isSignedOut(e)) throw e;
       return [];
     }
-  }, [api, posting.company, posting.description, posting.location]);
+  }, [api, posting.company, posting.description, jobPlace]);
 
   /** Inserts ONLY the cover letter into the page's cover letter upload/textarea without running full Autofill (#362). */
   const insertLetter = useCallback(async (): Promise<boolean> => {

@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { matchOption } from './match';
 import { formatFor } from './values';
 import { readLeverJob } from './sites/lever';
+import { jobCountry } from './places';
+import { planForm } from './plan';
+import type { Profile } from '../shared/types';
 import { boardList, jobSummary, ownApplicationForm, pageKind, plainCompany } from './detect';
 import { classify } from './classify';
 import { collectFields } from './fields';
@@ -114,5 +117,27 @@ describe('reading the company and the page (#413, #415, #428)', () => {
     const doc = at('https://careers.airbnb.com/positions/7662244', `<title>Senior Data Scientist, Guest &amp; Host - Careers at Airbnb</title>
       <meta property="og:site_name" content="Careers at Airbnb"><h1>Senior Data Scientist, Guest &amp; Host</h1>`);
     expect(jobSummary(doc)).toEqual({ title: 'Senior Data Scientist, Guest & Host', company: 'Airbnb' });
+  });
+});
+
+describe('work rights for a job abroad (#404, #414)', () => {
+  it('knows the country of a city alone, and of a title naming one', () => {
+    expect(jobCountry('Munich')).toBe('Germany');
+    expect(jobCountry('In-Office | Senior Engineer - London, UK')).toBe('United Kingdom');
+    expect(jobCountry('London')).toBe('United Kingdom');
+    expect(jobCountry('Paris, TX')).toBe('');
+    expect(jobCountry('Dallas, Texas')).toBe('');
+    expect(jobCountry('New York, NY | Backend Engineer')).toBe('');
+    expect(jobCountry('Munich | Outside the US: Munich, Germany')).toBe('Germany');
+  });
+
+  it('leaves work rights in Germany to a US citizen when the job says only Munich', () => {
+    document.body.innerHTML = `<label for="w">Do you currently have the legal right to work in the country where this job is located?</label>
+      <select id="w"><option value="">Select</option><option>Yes</option><option>No</option></select>`;
+    const me = { first_name: 'Alex', country: 'United States', citizenship: 'United States', authorized_to_work: 'yes', needs_sponsorship: 'no' } as unknown as Profile;
+    const there = planForm(document, me, { jobLocation: 'Munich' }).fields[0]!;
+    expect(there.value).toBe('');
+    expect(there.abroad).toBe(true);
+    expect(planForm(document, me, { jobLocation: 'Dallas, TX' }).fields[0]!.value).toBe('Yes');
   });
 });

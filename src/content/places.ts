@@ -102,3 +102,36 @@ export function countryAnswer(question: string, mine: string): string {
   if (!asked || !mine.trim()) return '';
   return sameCountry(asked, mine) ? 'yes' : 'no';
 }
+
+// Cities jobs are often posted in outside the US, by country: a posting's
+// location is often the city alone ("Munich", "London").
+const CITIES: [string, string[]][] = [
+  ['United Kingdom', ['london', 'manchester', 'edinburgh', 'glasgow', 'bristol', 'cambridge uk', 'oxford uk', 'leeds', 'belfast', 'cardiff']],
+  ['Germany', ['berlin', 'munich', 'munchen', 'muenchen', 'hamburg', 'frankfurt', 'cologne', 'koln', 'stuttgart', 'dusseldorf']],
+  ['France', ['paris', 'lyon', 'marseille', 'toulouse']], ['Ireland', ['dublin', 'cork', 'galway']], ['Netherlands', ['amsterdam', 'rotterdam', 'utrecht', 'eindhoven', 'the hague']],
+  ['Spain', ['madrid', 'barcelona', 'valencia', 'malaga']], ['Portugal', ['lisbon', 'lisboa', 'porto']], ['Italy', ['milan', 'milano', 'rome', 'roma', 'turin']],
+  ['Switzerland', ['zurich', 'geneva', 'lausanne', 'basel']], ['Austria', ['vienna', 'wien']], ['Belgium', ['brussels']], ['Sweden', ['stockholm', 'gothenburg', 'malmo']],
+  ['Denmark', ['copenhagen']], ['Norway', ['oslo']], ['Finland', ['helsinki']], ['Poland', ['warsaw', 'krakow', 'wroclaw', 'gdansk']], ['Czech Republic', ['prague', 'brno']],
+  ['Romania', ['bucharest', 'cluj napoca']], ['Israel', ['tel aviv', 'jerusalem', 'haifa']], ['United Arab Emirates', ['dubai', 'abu dhabi']],
+  ['India', ['bangalore', 'bengaluru', 'hyderabad', 'pune', 'mumbai', 'new delhi', 'delhi', 'gurgaon', 'gurugram', 'noida', 'chennai']],
+  ['Canada', ['toronto', 'vancouver', 'montreal', 'ottawa', 'calgary', 'waterloo']], ['Mexico', ['mexico city', 'guadalajara', 'monterrey']],
+  ['Brazil', ['sao paulo', 'rio de janeiro']], ['Argentina', ['buenos aires']], ['Colombia', ['bogota', 'medellin']], ['Chile', ['santiago']],
+  ['Japan', ['tokyo', 'osaka']], ['South Korea', ['seoul']], ['China', ['shanghai', 'beijing', 'shenzhen']], ['Australia', ['sydney', 'melbourne', 'brisbane', 'perth']],
+  ['New Zealand', ['auckland', 'wellington']], ['Philippines', ['manila']], ['Kenya', ['nairobi']], ['Nigeria', ['lagos']], ['South Africa', ['cape town', 'johannesburg']],
+  ['Estonia', ['tallinn']], ['Lithuania', ['vilnius']], ['Ukraine', ['kyiv', 'kiev']], ['Hungary', ['budapest']], ['Greece', ['athens']], ['Turkey', ['istanbul']],
+];
+
+/**
+ * The country a job's place names: a country ("London, UK"), else a city
+ * Wera knows outside the US ("Munich"), unless a US state is named
+ * ("Paris, TX"). '' when it can't tell (#404, #414).
+ */
+export function jobCountry(place: string): string {
+  const named = countryIn(place);
+  if (named) return named;
+  const text = ` ${norm(place)} `;
+  const usState = Object.entries(US_STATES).some(([code, name]) => text.includes(` ${norm(name)} `) || new RegExp(`,\\s*${code}\\b`).test(place));
+  if (usState) return '';
+  const found = new Set(CITIES.filter(([, cities]) => cities.some((c) => text.includes(` ${c} `))).map(([c]) => c));
+  return found.size === 1 ? [...found][0]! : '';
+}

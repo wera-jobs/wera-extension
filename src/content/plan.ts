@@ -18,7 +18,7 @@ import { rememberBefore } from './undo';
 import { ariaChecked, byId, collectFields, isPressed, isRichText, isWorkdayPrompt, listboxValue, type Field } from './fields';
 import { attachFile, base64ToFile, comboboxChoice, enterValue, mark, setNativeValue, uploadedFileName, verifyFileUpload, wait } from './fill';
 import { isPlaceholderOption, matchOption } from './match';
-import { countryAnswer, countryIn, norm, sameCountry, stateName } from './places';
+import { countryAnswer, countryIn, jobCountry, norm, sameCountry, stateName } from './places';
 import { choicesOf, firstChoice, OR, valueFor } from './values';
 import { findNext, invalidCount } from './next';
 import { siteFor } from './sites';
@@ -97,7 +97,7 @@ const COMPANY_FILLER = new Set(['the', 'inc', 'llc', 'ltd', 'corp', 'corporation
 
 /** Whether the question, or the job, is about another country than the one the user's details are about ("authorized to work in Canada?"). */
 function abroad(f: Field, a: Applicant | Profile, jobLocation = ''): boolean {
-  const there = countryIn(f.label) || countryIn(jobLocation);
+  const there = countryIn(f.label) || jobCountry(jobLocation);
   return !!there && !!a.country && !sameCountry(there, a.country);
 }
 
@@ -117,7 +117,7 @@ function derived(purpose: FieldPurpose, f: Field, a: Applicant | Profile, compan
     case 'authorized_no_sponsorship': {
       if (!abroad(f, a, jobLocation)) return valueFor(purpose, a, { company });
       // Work in another country: a citizen of it may work there without sponsorship; otherwise only the person knows.
-      const there = countryIn(f.label) || countryIn(jobLocation);
+      const there = countryIn(f.label) || jobCountry(jobLocation);
       if (!a.citizenship || !sameCountry(there, a.citizenship)) return '';
       return purpose === 'needs_sponsorship' ? 'no' : 'yes';
     }
@@ -305,7 +305,7 @@ export function planField(f: Field, a: Applicant | Profile, opts: PlanOptions = 
     // Work rights for another country are the person's: neither their details nor the AI know them.
     if (!v && WORK_RIGHTS.has(purpose) && abroad(f, a, opts.jobLocation)) {
       plan.abroad = true;
-      plan.note = `for work in ${countryIn(f.label) || countryIn(opts.jobLocation ?? '')}: answer it yourself`;
+      plan.note = `for work in ${countryIn(f.label) || jobCountry(opts.jobLocation ?? '')}: answer it yourself`;
     }
   }
   if (!SELF_ID.has(purpose as FieldPurpose)) {
