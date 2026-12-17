@@ -395,7 +395,14 @@ function meaningOption(real: Option[], value: string, purpose: FieldPurpose | nu
       if (!isValue.test(v)) continue;
       // The first meaning the value has is the only one: "I am not a protected veteran"
       // must never fall through to the option for "protected veteran".
-      return answers.find((o) => isOption.test(o.label.toLowerCase().trim())) ?? null;
+      const hits = answers.filter((o) => isOption.test(o.label.toLowerCase().trim()));
+      // UK-style lists split a group into backgrounds ("Asian or Asian British: Bangladeshi",
+      // "...: Indian"): "Asian" names none of them, so the user picks (#407).
+      if (purpose === 'race' && hits.length > 1) {
+        const broad = hits.filter((o) => !/[:–—]|\s-\s/.test(o.label));
+        return broad.length === 1 ? broad[0]! : null;
+      }
+      return hits[0] ?? null;
     }
   }
   if (purpose === 'degree' || purpose === 'edu_degree') {
@@ -482,6 +489,12 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
   if (purpose === 'veteran') return veteranOption(real, value);
   const v = norm(value);
   if (v === 'decline' || (purpose && SELF_ID.has(purpose) && DECLINE.test(value))) return real.find((o) => DECLINE.test(o.label)) ?? null;
+  // "I identify as: Cisgender / Transgender": no is cisgender (#409).
+  if (purpose === 'transgender' && (v === 'yes' || v === 'no')) {
+    const word = v === 'yes' ? /^(i am |i identify as )?trans(gender)?\b/ : /^(i am |i identify as )?cis(gender)?\b/;
+    const hit = real.find((o) => word.test(norm(o.label)));
+    if (hit) return hit;
+  }
   if (v === 'yes' || v === 'no') {
     const answers = real.filter((o) => !DECLINE.test(o.label));
     const wordRe = v === 'yes' ? YES_OPTION : NO_OPTION;

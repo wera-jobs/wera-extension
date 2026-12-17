@@ -223,6 +223,8 @@ function generic(f: Field): FieldPurpose | null {
   if (/without (the )?(need (for|of) |requiring )?(any )?(employer |visa )?sponsor/.test(label)) return 'authorized_no_sponsorship';
   // Asked only when it differs ("Legal name (if different)"): the user knows.
   if (/if (it is |it's )?different|if applicable.*name/.test(label)) return null;
+  // Cisgender and transgender as the choices: the transgender question, however it is worded ("I identify as:", #409).
+  if (f.options.some((o) => /\bcis(gender)?\b/i.test(o.label)) && f.options.some((o) => /\btrans(gender)?\b/i.test(o.label))) return 'transgender';
   // A choice list of races is the race question, whatever its heading says first ("Race: Hispanic or Latino - ...").
   if (f.options.length >= 3 && (f.options.map((o) => o.label.toLowerCase()).join('|').match(/\bwhite\b|\bblack\b|\basian\b|hawaiian|two or more/g) ?? []).length >= 2) return 'race';
   // An open box that asks a question about a detail ("How are you using AI in your current role?") wants an answer, not the detail.
