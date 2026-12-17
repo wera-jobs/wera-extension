@@ -5,7 +5,7 @@
 import { gateOf } from './gate';
 import { startHasPassed } from '../shared/dates';
 import type { Applicant, FieldGroup, FieldPlan, FieldPurpose, FieldSnapshot, FillItem, FillResult, KnownAnswer, PagePlan, Profile, ValueSource } from '../shared/types';
-import { hasCodePicker, parsePhone } from './phone';
+import { DIAL_CODE_ONLY, hasCodePicker, parsePhone } from './phone';
 import { derivedAnswer } from './derived';
 import { datePart, ENTRY_PURPOSES, entryValue, findAdder, placeEntries, type Placed, type Section } from './entries';
 import { bestAnswer } from '../shared/answers';
@@ -373,7 +373,10 @@ function shapePhones(all: Field[], fields: FieldPlan[], a: Applicant) {
     if (f.source !== 'details' && f.source !== 'saved') continue;
     if (f.purpose === 'phone') {
       const el = els.get(f.id);
-      if (split || (el && hasCodePicker(el))) f.value = phone.national;
+      // A box showing only its picker's dial code ("+31", Recruitee) takes the whole number, so
+      // the picker follows the code typed (#418).
+      if (DIAL_CODE_ONLY.test(f.current)) f.value = phone.international;
+      else if (split || (el && hasCodePicker(el))) f.value = phone.national;
     }
   }
 }

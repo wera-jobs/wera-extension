@@ -150,3 +150,14 @@ describe('a place list (#406)', () => {
     expect(matchOption(opts('Texas City, Texas, United States', 'Dallas, Texas, United States'), value, 'location')?.label).toBe('Dallas, Texas, United States');
   });
 });
+
+describe('a phone box showing its picker default (#418)', () => {
+  it('fills the whole number over a lone dial code', () => {
+    document.body.innerHTML = `<div class="iti"><div class="iti__flag-container"><div class="iti__selected-flag" title="Netherlands: +31"></div></div>
+      <label for="p">Phone number</label><input id="p" type="tel" value="+31"></div>`;
+    const me = { first_name: 'Alex', phone: '214 555 0147', country: 'United States' } as unknown as Profile;
+    const f = planForm(document, me).fields.find((x) => x.purpose === 'phone')!;
+    expect(f.current).toBe('+31');
+    expect(f.value).toBe('+1 214 555 0147');
+  });
+});

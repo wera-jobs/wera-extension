@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldPlan } from '../shared/types';
-import { asSalaryOffer, followUpOf, isGuess, isSalary, mayChoose, needsYou, needsDraft, needsLetter, needsSuggestion, readsLikeAnswer, rowsFor, type Row } from './rows';
+import { asSalaryOffer, followUpOf, isGuess, isSalary, mayChoose, needsYou, needsDraft, needsLetter, needsSuggestion, parsedDifferently, readsLikeAnswer, rowsFor, type Row } from './rows';
 
 const row = (over: Partial<Row>): Row => ({
   id: 'w1', label: 'Field', purpose: null, kind: 'text', options: [], required: false, current: '', value: '', source: null, group: 'other', checked: false, ...over,
@@ -184,5 +184,16 @@ describe('choosing from a checklist', () => {
     expect(mayChoose(list, 'Python | Rust')).toBe(false);
     expect(mayChoose(list, 'None of these')).toBe(false);
     expect(mayChoose({ ...list, group: 'consent' }, 'Python')).toBe(false);
+  });
+});
+
+describe('read differently (#418)', () => {
+  it('does not count a phone box holding only its dial code', () => {
+    const base = { kind: 'text', status: undefined, source: 'details', drafted: false } as const;
+    const rows = [
+      { ...base, id: 'p', purpose: 'phone', value: '+1 214 555 0147', current: '+31' },
+      { ...base, id: 'c', purpose: 'city', value: 'Dallas', current: 'Amsterdam' },
+    ] as unknown as Row[];
+    expect(parsedDifferently(rows).map((r) => r.id)).toEqual(['c']);
   });
 });
