@@ -1,7 +1,9 @@
 // Fixes from the Dec 16 extension test swarm (headed Chromium on live forms).
+import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 import { matchOption } from './match';
 import { formatFor } from './values';
+import { readLeverJob } from './sites/lever';
 import { classify } from './classify';
 import { collectFields } from './fields';
 import type { Option } from './fields';
@@ -64,5 +66,18 @@ describe('Workable Yes/No questions (#417)', () => {
   it('still skips radios whose drawn face is hidden', () => {
     document.body.innerHTML = `<div aria-hidden="true"><div role="radio"><label><input type="radio" aria-hidden="true" name="x" value="1">A</label></div></div>`;
     expect(collectFields(document)).toHaveLength(0);
+  });
+});
+
+describe('Lever postings (#411)', () => {
+  it('reads the heading, company and place on an /apply page', () => {
+    const url = 'https://jobs.lever.co/palantir/ab7e3425-81d5-4705-a7b5-cd60c8a45cdb/apply';
+    const doc = new JSDOM(`<title>Palantir Technologies - Backend Software Engineer - Application Development</title>`, { url }).window.document;
+    doc.body.innerHTML = `<div class="posting-header"><div class="posting-headline"><h2>Backend Software Engineer - Application Development</h2>
+      <div class="posting-categories"><div class="posting-category location">New York, NY</div><div class="posting-category department">Dev /</div>
+      <div class="posting-category commitment">Full-time /</div><div class="posting-category workplaceTypes">Hybrid</div></div></div></div>
+      <div class="section-wrapper"><form id="application-form"><input name="name"></form></div>`;
+    const d = readLeverJob(doc, url)!;
+    expect(d).toMatchObject({ title: 'Backend Software Engineer - Application Development', company: 'Palantir Technologies', location: 'New York, NY', work_mode: 'hybrid', employment_type: 'full_time', department: 'Dev' });
   });
 });

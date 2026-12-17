@@ -6,6 +6,7 @@
 // to apply. Shopping, mail, banks and the rest have none of these, so Wera
 // never shows there (the toolbar icon still opens it anywhere). Reads the
 // page only; sends nothing anywhere.
+import { readLeverJob } from './sites/lever';
 import type { FieldPurpose } from '../shared/types';
 import { classify } from './classify';
 import { ENTRY_PURPOSES } from './entries';
@@ -234,7 +235,7 @@ function companyFromTitle(docTitle: string): string {
 
 /** A first look at the job: its title and company, for the Wera panel's first look (it reads the page fully later). */
 export function jobSummary(doc: Document): { title: string; company: string } {
-  const data = readJobPosting(doc, doc.location.href);
+  const data = readJobPosting(doc, doc.location.href) ?? readLeverJob(doc, doc.location.href);
   if (data) return { title: data.title, company: data.company || companyFromTitle(doc.title) || companyFromUrl(doc.location.href) };
   const meta = (name: string) => doc.querySelector<HTMLMetaElement>(`meta[property="${name}"], meta[name="${name}"]`)?.content?.trim() ?? '';
   // LinkedIn and Indeed name the company next to the title.
