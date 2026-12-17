@@ -19,6 +19,9 @@ function apiMessage(e: ApiError): string {
   switch (true) {
     case e.status === 0:
       return sentence(own || "Can't reach your Wera server. Check that it is running and that its address is right");
+    // Signing in with the wrong password is a 401 too: the server says so (#397).
+    case e.status === 401 && wrongCredentials(own):
+      return sentence(own);
     case e.status === 401:
       return 'Your Wera sign-in has ended. Sign in again from the Wera panel.';
     case e.status === 403:
@@ -58,4 +61,9 @@ export function describeError(e: unknown, doing?: string): string {
 }
 
 /** Whether the error means the user must sign in again. */
-export const isSignedOut = (e: unknown) => e instanceof ApiError && e.status === 401;
+export const isSignedOut = (e: unknown) => e instanceof ApiError && e.status === 401 && !wrongCredentials(e.message);
+
+/** A 401 that says a typed email or password was wrong ("wrong email or password", "password is wrong"), not that the session ended. */
+export function wrongCredentials(message: string): boolean {
+  return /\b(wrong|incorrect)\b.*\b(email|password)\b|\b(email|password)\b.*\b(wrong|incorrect)\b/i.test(message);
+}

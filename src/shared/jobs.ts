@@ -78,7 +78,7 @@ export type JobRequest =
   /** Which job the tab's application is for, and its posting: what drafted answers are written for. */
   | { type: 'wera:job-context' }
   /** The job the tab is on, as Wera has it (the panel's job card); null when not in Wera or signed out. */
-  | { type: 'wera:job-resolve'; url: string; title: string; referrer?: string }
+  | { type: 'wera:job-resolve'; url: string; title: string; referrer?: string; company?: string }
   /** The panel saved or found the tab's job: remember it for the tab's next pages (the application after its posting). */
   | { type: 'wera:job-remember'; jobId: number }
   /** What the user left in a form when moving it on (Next, Submit): its details, and its answers to remember. */

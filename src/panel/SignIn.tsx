@@ -1,11 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { rpc } from '../shared/rpc';
 import { describeError } from '../shared/errors';
 import { Button, Field, INPUT, Notice } from './ui';
 import { LogoMark } from './Logo';
 
 export { DEFAULT_SERVER } from '../shared/storage';
-import { DEFAULT_SERVER } from '../shared/storage';
+import { DEFAULT_SERVER, normalizeServer } from '../shared/storage';
 
 /** Connects this browser to the user's Wera (the background signs in and keeps the key). */
 export function SignIn({ onSignedIn, forJob }: { onSignedIn: () => void; forJob?: boolean }) {
@@ -32,7 +32,22 @@ export function SignIn({ onSignedIn, forJob }: { onSignedIn: () => void; forJob?
     }
   };
 
-  const site = /^https?:\/\//.test(server) ? server.replace(/\/+$/, '') : DEFAULT_SERVER;
+  // The typed address read as the password form reads it: "example.com" is https://example.com (#400).
+  const typed = otherServer ? normalizeServer(server) : DEFAULT_SERVER;
+  const site = typed ?? DEFAULT_SERVER;
+  // Only a server that can send email can reset a password (#398).
+  const [mailAt, setMailAt] = useState('');
+  const mail = mailAt === site;
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => {
+      void rpc<{ mail_enabled: boolean }>({ type: 'wera:auth-config', server: site }).then((c) => live && setMailAt(c.mail_enabled ? site : '')).catch(() => {});
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [site]);
   return (
     <div className={forJob ? 'space-y-3.5 rounded-card border border-border bg-surface p-3.5' : 'space-y-4 px-1 py-2'}>
       {forJob ? (
@@ -50,8 +65,11 @@ export function SignIn({ onSignedIn, forJob }: { onSignedIn: () => void; forJob?
       )}
       {otherServer && (
         <Field label="Wera address">
-          <input className={INPUT} value={server} onChange={(e) => setServer(e.target.value)} required autoFocus />
+          <input className={INPUT} value={server} onChange={(e) => setServer(e.target.value)} required autoFocus aria-invalid={!typed} />
         </Field>
+      )}
+      {otherServer && !typed && server.trim() !== '' && (
+        <p className="text-[11px] text-bad">That isn't a web address. Enter your Wera's address, for example wera.example.com.</p>
       )}
       {/* The easy way: the dashboard, where the person may already be signed in, connects this browser. */}
       <a href={`${site}/connect-extension`} target="_blank" rel="noreferrer"
@@ -77,7 +95,7 @@ export function SignIn({ onSignedIn, forJob }: { onSignedIn: () => void; forJob?
       </form>
       )}
       <div className="flex items-center justify-between text-[11px]">
-        <a href={`${site}/forgot-password`} target="_blank" rel="noreferrer" className="text-muted hover:text-text hover:underline">Forgot password?</a>
+        {mail ? <a href={`${site}/forgot-password`} target="_blank" rel="noreferrer" className="text-muted hover:text-text hover:underline">Forgot password?</a> : <span />}
         <a href={`${site}/signup`} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">Create an account</a>
       </div>
       <p className="border-t border-border pt-3 text-[11px] text-faint">

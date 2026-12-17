@@ -98,7 +98,10 @@ function clean(s: string | null | undefined): string {
 }
 
 /** A required marker at the end of a label: "*", "✱", "(required)". */
-const MARKER = /\s*(\*|✱|\(required\))+\s*$/i;
+const MARKER = /(\s*(\*|✱|\(required\)))+\s*$/i;
+
+/** Text that is nothing but a required marker. */
+const REQUIRED_ONLY = /^\s*(\*|✱|\(required\))\s*$/i;
 
 /** A label without its required marker. */
 export function stripMarker(label: string): string {
@@ -134,10 +137,17 @@ function textOf(el: Element | null, groupName?: string): string {
     }
     if (n.nodeType !== Node.ELEMENT_NODE) return;
     const e = n as HTMLElement;
-    if (NOT_LABEL.has(e.tagName.toUpperCase()) || optionLabels.has(e) || e.hidden || e.getAttribute('aria-hidden') === 'true') return;
+    // A required marker drawn for the eye ("*" hidden from screen readers) or said only to them
+    // ("(required)" off-screen) still marks the field required (Personio, #423).
+    const marker = () => {
+      const t = e.textContent ?? '';
+      if (REQUIRED_ONLY.test(t)) out.push(` ${t.trim()}`);
+    };
+    if (NOT_LABEL.has(e.tagName.toUpperCase()) || optionLabels.has(e)) return;
+    if (e.hidden || e.getAttribute('aria-hidden') === 'true') return marker();
     if (e.matches(`[role="radio"], [role="option"], [role="listbox"], [role="button"], spl-button, ${LISTBOX}`)) return;
     const style = view?.getComputedStyle(e);
-    if (style && boxConcealed(style)) return;
+    if (style && boxConcealed(style)) return marker();
     for (const c of e.childNodes) walk(c);
     // Blocks read as separate words ("Phone" + "Required" is not "PhoneRequired").
     if (style && style.display !== 'inline' && style.display !== '') out.push(' ');
@@ -591,7 +601,10 @@ export function collectFields(page: ParentNode, found?: Trap[], readonly = false
     if (type === 'search' && !isSearchCombobox) continue;
     const isReadonlyCombobox = input.readOnly && (node.getAttribute('role') === 'combobox' || node.getAttribute('aria-haspopup') === 'listbox');
     if (input.disabled || (input.readOnly && !isReadonlyCombobox)) continue;
-    if (type !== 'file' && isHidden(node)) continue;
+    // A radio hidden from screen readers inside a visible role="radio" or label is the real
+    // control behind a drawn one (Workable's Yes/No, #417): the drawn one is what people see.
+    const face = (type === 'radio' || type === 'checkbox') && node.getAttribute('aria-hidden') === 'true' ? node.closest('[role="radio"], [role="checkbox"], label') : null;
+    if (type !== 'file' && (face ? isHidden(face) : isHidden(node))) continue;
     // Greenhouse search-suggestions pickers pair a visible search input with a hidden sibling carrying the real id/name/required/label[for].
     const hiddenSibling = isSearchCombobox
       ? node.closest('.field, .select-shell, .input-wrapper, [class*="select" i], [class*="field" i]')?.querySelector<HTMLInputElement>('input[type="hidden"][id], input[type="hidden"][name]')

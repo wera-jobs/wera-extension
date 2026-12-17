@@ -4,7 +4,7 @@
 // BambooHR, Paylocity, ADP, UKG/UltiPro, Teamtailor, Personio, JazzHR,
 // and Breezy. Each maps the system's own field names/ids, Next button,
 // and pre-form gates where they differ from generic reading.
-import type { FieldPurpose } from '../../shared/types';
+import type { FieldPurpose, JobDraft } from '../../shared/types';
 import { deepQueryAll, hostHints, isHidden, type Field } from '../fields';
 import type { Site, Step } from './types';
 
@@ -288,7 +288,8 @@ export const ukg: Site = {
 
 export const teamtailor: Site = {
   name: 'Teamtailor',
-  matches: (doc) => /(^|\.)teamtailor\.com$/i.test(doc.location?.hostname ?? ''),
+  // Its own host, or a company's careers domain serving its application frame (#421).
+  matches: (doc) => /(^|\.)teamtailor\.com$/i.test(doc.location?.hostname ?? '') || !!doc.querySelector?.('turbo-frame#application_form'),
   purpose: matchRules([
     [/candidate\[first_name\]|first_name/, 'first_name'],
     [/candidate\[last_name\]|last_name/, 'last_name'],
@@ -369,3 +370,32 @@ export const EXTRA_SITES: Site[] = [
   jazzhr,
   breezy,
 ];
+
+const words = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+/**
+ * The posting a Breezy page shows: no job data, and the company's name is
+ * its first heading, the job's the one in the banner (#422).
+ */
+export function readBreezyJob(doc: Document, url: string): JobDraft | null {
+  if (!breezy.matches(doc)) return null;
+  const title = words(doc.querySelector('.banner h1, .position-header h1'));
+  if (!title) return null;
+  const company = words(doc.querySelector('.brand h1, .brand img[alt]')) || (doc.querySelector<HTMLImageElement>('.brand img[alt]')?.alt ?? '').trim()
+    || / at (.+)$/.exec(doc.title)?.[1]?.trim() || '';
+  const meta = doc.querySelector('.banner .meta, .meta');
+  const type = words(meta?.querySelector('.type span')).toLowerCase();
+  return {
+    url,
+    company,
+    title,
+    location: words(meta?.querySelector('.location span')),
+    work_mode: /remote/i.test(words(meta)) ? 'remote' : '',
+    employment_type: /full/.test(type) ? 'full_time' : /part/.test(type) ? 'part_time' : /contract/.test(type) ? 'contract' : /intern/.test(type) ? 'internship' : '',
+    department: words(meta?.querySelector('.department span')),
+    salary: words(meta?.querySelector('.salary-range span')),
+    industry: '',
+    description: (doc.querySelector<HTMLElement>('.description')?.innerText ?? words(doc.querySelector('.description'))).trim(),
+    source: 'page-data',
+  };
+}

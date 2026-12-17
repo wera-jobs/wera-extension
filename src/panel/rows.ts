@@ -270,5 +270,7 @@ export function parsedDifferently(rows: Row[]): Row[] {
     && r.value !== '' && r.current !== '' && r.status === undefined && !r.drafted && !r.never && !r.trap
     && (r.source === 'details' || r.source === 'profile' || r.source === 'resume' || r.entry != null)
     && r.value !== RESUME_MARK && r.value !== LETTER_MARK
+    // A phone box's dial code alone is its picker's default, not something read from the resume (#418).
+    && !(r.purpose === 'phone' && /^\+\d{1,4}$/.test(r.current.trim()))
     && !sameValue(r.current, r.value, r.purpose ?? null));
 }

@@ -6,6 +6,8 @@
 // to apply. Shopping, mail, banks and the rest have none of these, so Wera
 // never shows there (the toolbar icon still opens it anywhere). Reads the
 // page only; sends nothing anywhere.
+import { readLeverJob } from './sites/lever';
+import { readBreezyJob } from './sites/ats';
 import type { FieldPurpose } from '../shared/types';
 import { classify } from './classify';
 import { ENTRY_PURPOSES } from './entries';
@@ -102,6 +104,8 @@ const APPLICATION_TOO = new Set<FieldPurpose>([
  */
 export function ownApplicationForm(doc: Document): boolean {
   const url = doc.location.href;
+  // A company's list of jobs: its filters are no application (#413).
+  if (boardList(url)) return false;
   const atsSite = !!siteFor(doc) || isApplicantHost(doc.location.hostname);
   const applicantSite = atsSite || isJobUrl(url);
   // Cheap: most pages have no form, and web components only hide fields on systems Wera knows.
@@ -182,6 +186,7 @@ export function pageKind(doc: Document): PageKind {
   if (doc.documentElement.dataset.weraExtension) return null;
   const url = doc.location.href;
   if (isNotJobSite(url) || insideNotJobSite(doc)) return null;
+  if (boardList(url)) return null;
   const shown = pageDocument(doc);
   if (shown !== doc) return pageKind(shown);
   if (hasApplicationForm(doc) || hasPreFormGate(doc)) return 'form';
@@ -192,6 +197,22 @@ export function pageKind(doc: Document): PageKind {
   return readsLikePosting(doc) ? 'posting' : null;
 }
 
+/**
+ * A job board's list of a company's jobs ("jobs.ashbyhq.com/ramp",
+ * "jobs.lever.co/acme"): the company's name alone in the path, no job named.
+ */
+export function boardList(url: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (/[?&](gh_jid|ashby_jid|lever-|jid)=/i.test(u.search)) return false;
+  const parts = u.pathname.split('/').filter(Boolean);
+  return parts.length === 1 && parts[0] !== 'embed' && /^(jobs\.ashbyhq\.com|jobs(\.eu)?\.lever\.co|(job-)?boards(\.eu)?\.greenhouse\.io|apply\.workable\.com|jobs\.smartrecruiters\.com)$/i.test(u.hostname);
+}
+
 /** The company slug in a job board's address ("acme" in jobs.lever.co/acme/...), made readable. */
 function companyFromUrl(url: string): string {
   let u: URL;
@@ -200,7 +221,9 @@ function companyFromUrl(url: string): string {
   } catch {
     return '';
   }
-  const first = u.pathname.split('/').filter(Boolean)[0] ?? '';
+  const path = u.pathname.split('/').filter(Boolean);
+  // SmartRecruiters' one-click links: /oneclick-ui/company/DevotedHealth/publication/... (#415).
+  const first = /smartrecruiters\.com$/.test(u.hostname) && path[0] === 'oneclick-ui' && path[1] === 'company' ? (path[2] ?? '').replace(/([a-z])([A-Z])/g, '$1 $2') : (path[0] ?? '');
   let slug = '';
   if (/greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|workable\.com|rippling\.com|jobvite\.com/.test(u.hostname)) slug = first;
   else if (/myworkdayjobs\.com|icims\.com|bamboohr\.com|recruitee\.com|breezy\.hr|teamtailor\.com|applytojob\.com/.test(u.hostname)) slug = u.hostname.split('.')[0] ?? '';
@@ -232,14 +255,22 @@ function companyFromTitle(docTitle: string): string {
   return m?.[1]?.trim() ?? '';
 }
 
+/** A company name without what a careers site wraps it in: "Careers at Airbnb", "Acme Careers" (#428). */
+export function plainCompany(name: string): string {
+  return name
+    .replace(/^\s*(careers?|jobs?|work|working|life|join us|open (roles|positions))\s+(at|@|with)\s+/i, '')
+    .replace(/\s*[-–|]?\s*(careers?|jobs?)(\s+(site|page|portal))?\s*$/i, '')
+    .trim();
+}
+
 /** A first look at the job: its title and company, for the Wera panel's first look (it reads the page fully later). */
 export function jobSummary(doc: Document): { title: string; company: string } {
-  const data = readJobPosting(doc, doc.location.href);
-  if (data) return { title: data.title, company: data.company || companyFromTitle(doc.title) || companyFromUrl(doc.location.href) };
+  const data = readJobPosting(doc, doc.location.href) ?? readLeverJob(doc, doc.location.href) ?? readBreezyJob(doc, doc.location.href);
+  if (data) return { title: data.title, company: plainCompany(data.company || companyFromTitle(doc.title) || companyFromUrl(doc.location.href)) };
   const meta = (name: string) => doc.querySelector<HTMLMetaElement>(`meta[property="${name}"], meta[name="${name}"]`)?.content?.trim() ?? '';
   // LinkedIn and Indeed name the company next to the title.
   const site = doc.querySelector('.job-details-jobs-unified-top-card__company-name, [data-testid="inlineHeader-companyName"], [data-company-name="true"]')?.textContent?.trim() ?? '';
   const title = headline(doc) || meta('og:title') || doc.title.split(/\s[|–-]\s/)[0]!.trim();
-  const company = (site || companyFromTitle(doc.title) || companyFromUrl(doc.location.href) || meta('og:site_name')).slice(0, 80);
+  const company = plainCompany(site || companyFromTitle(doc.title) || companyFromUrl(doc.location.href) || meta('og:site_name')).slice(0, 80);
   return { title: bareTitle(title, company).slice(0, 140), company };
 }

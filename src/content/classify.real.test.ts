@@ -417,3 +417,26 @@ describe('forms in German, French, Spanish, and Dutch', () => {
     expect(proposed('Bereid te verhuizen?', 'radio', ['Ja', 'Nee'])).toBe('Ja');
   });
 });
+
+describe('swarm Dec 16: address parts, pronunciation, other links', () => {
+  it('reads the part of a home address a box asks for (#405)', () => {
+    expect(at('Home Address City')).toBe('city');
+    expect(at('Home Address State')).toBe('state');
+    expect(at('Home Address CEP (Brazil Only)')).toBe('postal_code');
+    expect(at('Home Address Country', 'select', ['United States', 'Brazil'])).toBe('country');
+    expect(at('Home Address')).toBe('address');
+    expect(at('Street address')).toBe('address');
+  });
+
+  it('never fills a name pronunciation, whatever the autocomplete says (#410)', () => {
+    document.body.innerHTML = '<label for="f">Name Pronunciation</label><input id="f" autocomplete="name">';
+    expect(classify(collectFields(document)[0]!)).toBeNull();
+  });
+
+  it('keeps Other Links for the other link, not a copy of the portfolio (#410)', () => {
+    expect(at('Other Links')).toBe('other_link');
+    expect(at('Other website')).toBe('other_link');
+    expect(at('Portfolio')).toBe('portfolio');
+    expect(proposed('Other Links', 'text', [])).toBe('');
+  });
+});

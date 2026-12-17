@@ -96,7 +96,8 @@ export function Panel(props: PanelProps) {
  */
 function SignedOut(props: PanelProps & { kind: 'form' | 'posting' | null }) {
   const { page, kind } = props;
-  const named = !!(page.info?.draft?.title || page.handle.draft?.title || page.handle.title);
+  // A job only on a page Wera read as one: any other page's title is no job (#401).
+  const named = !!(page.info?.draft?.title || page.handle.draft?.title || ((kind || page.info?.jobLike) && page.handle.title));
   return (
     <>
       {named && <JobHeader api={null} page={page} kind={kind} />}

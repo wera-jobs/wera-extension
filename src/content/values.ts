@@ -59,6 +59,8 @@ export function valueFor(p: FieldPurpose, a: Applicant | Profile, ctx: ValueCont
     case 'twitter':
     case 'portfolio':
       return normalizeUrl(a[p] ?? '', p);
+    case 'other_link':
+      return normalizeUrl(a.other_link ?? '', p);
     case 'years_experience': {
       if (a.years_experience?.trim()) return a.years_experience.trim();
       const worked = yearsWorked(a);
@@ -162,6 +164,21 @@ function stateAbbr(value: string): string {
   return t;
 }
 
+const DATE_SHAPE = /\b(mm|dd|yyyy|yy)([-/.])(mm|dd|yyyy|yy)(?:\2(mm|dd|yyyy|yy))?\b/i;
+type DatePart = 'mm' | 'dd' | 'yyyy' | 'yy';
+
+/** The date order a box asks for, from its placeholder, then its label: "MM/DD/YY" is mm, dd, yy with "/". */
+function dateShape(el: HTMLInputElement | HTMLTextAreaElement): { parts: DatePart[]; sep: string } | null {
+  const texts = [el.getAttribute('placeholder'), el.getAttribute('aria-label'), ...[...(el.labels ?? [])].map((l) => l.textContent), el.getAttribute('title')];
+  for (const text of texts) {
+    const m = text ? DATE_SHAPE.exec(text) : null;
+    if (!m) continue;
+    const parts = [m[1], m[3], m[4]].filter(Boolean).map((p) => p!.toLowerCase() as DatePart);
+    if (parts.some((p) => p === 'mm') && parts.some((p) => p.startsWith('yy'))) return { parts, sep: m[2]! };
+  }
+  return null;
+}
+
 /**
  * The value in the shape the field takes: ISO dates for date inputs, the
  * placeholder's order for "MM/DD/YYYY" boxes, digits for number inputs
@@ -210,17 +227,12 @@ export function formatFor(el: HTMLInputElement | HTMLTextAreaElement, value: str
     return stateAbbr(value);
   }
   if (purpose === 'start_date' || purpose === 'graduation_year' || purpose === 'today') {
-    const ph = (el.getAttribute('placeholder') ?? '').toLowerCase();
-    const d = /\b(mm|dd|yyyy)\b/.test(ph) ? parseDate(value) : null;
-    if (d) {
-      const sep = ph.includes('-') ? '-' : '/';
-      if (/^yyyy[-/]mm[-/]dd/.test(ph)) return `${d.getFullYear()}${sep}${pad(d.getMonth() + 1)}${sep}${pad(d.getDate())}`;
-      if (/^mm[-/]yyyy/.test(ph)) return `${pad(d.getMonth() + 1)}${sep}${d.getFullYear()}`;
-      if (/\b(mm|dd)\b.*\byyyy\b/.test(ph)) {
-        return ph.indexOf('dd') < ph.indexOf('mm')
-          ? `${pad(d.getDate())}${sep}${pad(d.getMonth() + 1)}${sep}${d.getFullYear()}`
-          : `${pad(d.getMonth() + 1)}${sep}${pad(d.getDate())}${sep}${d.getFullYear()}`;
-      }
+    // The order the box shows (placeholder "MM/DD/YYYY") or its label asks ("Today's Date (MM/DD/YY Format)", #408).
+    const shape = dateShape(el);
+    const d = shape ? parseDate(value) : null;
+    if (shape && d) {
+      const part = { mm: pad(d.getMonth() + 1), dd: pad(d.getDate()), yyyy: String(d.getFullYear()), yy: String(d.getFullYear()).slice(-2) };
+      return shape.parts.map((p) => part[p]).join(shape.sep);
     }
   }
   return value;

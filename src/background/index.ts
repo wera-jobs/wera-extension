@@ -21,7 +21,16 @@ import { ensurePanel, handlePanel } from './panel';
 import { addToQueue, handleQueueOp, passQueueTab, pumpQueue, queueBrowserRestarted, queueTabClosed, watchQueue } from './queue';
 import { loadQueue, type QueueOp } from '../shared/queue';
 
-chrome.runtime.onInstalled.addListener(() => {
+/** Where someone without a session connects this browser: Wera's connect page (sign in or sign up on the way). */
+async function connectPage(): Promise<string> {
+  const s = await loadSession();
+  if (s) return `${s.server}/`;
+  return `${(await pendingServer().catch(() => null)) ?? DEFAULT_SERVER}/connect-extension`;
+}
+
+chrome.runtime.onInstalled.addListener((details) => {
+  // A new install says hello: the page to connect Wera, so the toolbar icon is never the only clue (#396).
+  if (details?.reason === 'install' && !__WERA_E2E__) void connectPage().then((url) => chrome.tabs.create({ url })).catch(() => {});
   // An update keeps the old menu: recreating it with the same id would fail.
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: 'wera-fill', title: 'Fill this application with Wera', contexts: ['page', 'editable'] }, () => void chrome.runtime.lastError);
@@ -119,17 +128,18 @@ chrome.storage.onChanged.addListener((changes, area) => {
 /** Shows or hides the panel on the tab's page; on a page Wera cannot run on, opens the dashboard. */
 async function toggle(tab: chrome.tabs.Tab | undefined, fill = false, add?: { text?: string; url?: string }) {
   if (tab?.id == null) return;
+  // A page Wera can't run on (a new tab, chrome://): Wera itself, or the way to connect it (#396).
   if (!/^https?:/.test(tab.url ?? '')) {
-    const s = await loadSession();
-    if (s) void chrome.tabs.create({ url: `${s.server}/` });
+    void chrome.tabs.create({ url: await connectPage() });
     return;
   }
   if (add) {
-    await ensurePanel(tab.id, { open: true, add });
+    if (!(await ensurePanel(tab.id, { open: true, add }))) void chrome.tabs.create({ url: await connectPage() });
     return;
   }
   const shown = fill ? null : await chrome.tabs.sendMessage<{ type: string }, boolean>(tab.id, { type: 'wera:panel-toggle' }, { frameId: 0 }).catch(() => null);
-  if (!shown) await ensurePanel(tab.id, { open: true, fill });
+  // The store's pages and others no extension may script: say so by opening Wera instead (#396).
+  if (!shown && !(await ensurePanel(tab.id, { open: true, fill }))) void chrome.tabs.create({ url: await connectPage() });
 }
 
 chrome.action.onClicked.addListener((tab) => void toggle(tab));

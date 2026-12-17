@@ -266,7 +266,16 @@ function Docs({ api, page, a }: { api: WeraApi; page: PanelPageState; a: ReturnT
           <FileText className="size-4 shrink-0 text-muted" />
           <div className="min-w-0 flex-1">
             <p className="text-xs font-medium">Resume</p>
-            <p className="truncate text-[11px] text-muted">{a.plan ? resumeText : 'attached when Wera fills the form'}</p>
+            {a.noResume && !a.resume ? (
+              // A new account: nothing to attach, and little for Autofill to fill (#395).
+              <p className="text-[11px] text-warn">
+                None in your Wera yet.{' '}
+                <a href={api.dashboardUrl('/welcome')} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">Add your resume</a>
+                {' '}so Autofill has your details.
+              </p>
+            ) : (
+              <p className="truncate text-[11px] text-muted">{a.plan ? resumeText : 'attached when Wera fills the form'}</p>
+            )}
             {showTailoredScore ? <TailoredLine score={score} api={api} /> : chosen?.fit_score && (
               <p className="mt-0.5 text-[11px] text-muted">Fit <span className="font-mono font-semibold text-text">{chosen.fit_score.after}</span></p>
             )}

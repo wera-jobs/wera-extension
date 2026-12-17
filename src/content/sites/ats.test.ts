@@ -133,6 +133,9 @@ describe('extra ATS site rules (#142)', () => {
     const tt = readAt('https://acme.teamtailor.com/jobs/123', '<input name="candidate[first_name]"><input name="candidate[resume]" type="file"><textarea name="candidate[pitch]"></textarea>');
     expect(tt.site).toBe(teamtailor);
     expect(tt.fields).toEqual({ 'candidate[first_name]': 'first_name', 'candidate[resume]': 'resume', 'candidate[pitch]': 'cover_letter' });
+    // Its application frame shares Greenhouse's form id (#421).
+    expect(readAt('https://career.teamtailor.com/jobs/7748148-junior-ai-accelerator/applications/new', '<turbo-frame id="application_form"><input name="candidate[first_name]"></turbo-frame>').site).toBe(teamtailor);
+    expect(readAt('https://careers.acme.com/jobs/1', '<turbo-frame id="application_form"><input name="candidate[first_name]"></turbo-frame>').site).toBe(teamtailor);
 
     const pe = readAt('https://acme.jobs.personio.de/job/123', '<input name="first_name"><input name="available_from"><input name="salary_expectations"><input name="document" type="file">');
     expect(pe.site).toBe(personio);

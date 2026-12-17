@@ -24,7 +24,7 @@ function isDetail(purpose: FieldPurpose | null, applicant: Applicant): purpose i
   return detailPurpose(purpose) && purpose in applicant;
 }
 
-const URL_PURPOSES = new Set<FieldPurpose>(['linkedin', 'github', 'twitter', 'portfolio']);
+const URL_PURPOSES = new Set<FieldPurpose>(['linkedin', 'github', 'twitter', 'portfolio', 'other_link']);
 
 /**
  * Canonicalizes profile URLs so strict ATS regexes accept them and wrong-domain
