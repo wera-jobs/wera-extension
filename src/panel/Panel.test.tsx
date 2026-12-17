@@ -920,6 +920,14 @@ describe('the Wera panel', () => {
     expect(screen.queryByRole('button', { name: /Autofill|Save to Wera/ })).toBeNull();
   });
 
+  it('saves the pay the page states though its job data names none (#430)', async () => {
+    const { calls } = fakeBackground({ job: null, info: { draft: { ...draft, salary: '', description: 'The annual base salary for this role is $235,000 - $376,000.' } } });
+    render(<App handle={handle('posting')} show={show()} />);
+    await userEvent.click(await screen.findByRole('button', { name: /Save to Wera/ }));
+    await vi.waitFor(() => expect(calls.find((c) => c.name === 'addJob')).toBeTruthy());
+    expect((calls.find((c) => c.name === 'addJob')!.args[0] as { salary: string }).salary).toMatch(/235/);
+  });
+
   it('tells a new account with no resume where to add one, before Autofill (#395)', async () => {
     fakeBackground({ info: { hasForm: true }, api: { listResumes: () => [] } });
     render(<App handle={handle('form')} show={show()} />);
