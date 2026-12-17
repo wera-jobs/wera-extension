@@ -70,6 +70,8 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
   const [notice, setNotice] = useState('');
   const [resume, setResume] = useState<ResumeFile | null>(null);
   const [resumes, setResumes] = useState<ResumeSummary[]>([]);
+  // Whether the resume list has come back: an empty list then means a new account (#395).
+  const [resumesRead, setResumesRead] = useState(false);
   const [selectedResumeId, setSelectedResumeId] = useState<number | null>(null);
   // The resume the user picked in the panel: it stays through Autofill and later steps.
   const picked = useRef<number | null>(null);
@@ -1032,6 +1034,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     void api.listResumes().then((list) => {
       if (!live) return;
       setResumes(list);
+      setResumesRead(true);
       setSelectedResumeId((cur) => cur ?? ((jobId != null ? list.find((r) => r.job_id === jobId) : null) ?? list.find((r) => r.job_id == null && r.is_default) ?? list.find((r) => r.job_id == null))?.id ?? null);
     }).catch(() => {});
     return () => {
@@ -1103,5 +1106,5 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
   const busy = phase === 'reading' || phase === 'filling' || phase === 'thinking' || phase === 'stopping' || phase === 'continuing';
   /** A fill or continue wait the user can stop. */
   const stoppable = phase === 'reading' || phase === 'filling' || phase === 'thinking' || phase === 'continuing';
-  return { stop, stoppable, phase, plan, rows, error, signedOut, warnings, notice, resume, resumes, selectedResumeId, selectResume, insertResume, letter, insertLetter, flow, thinking, busy, noAiHere: noAiHere && !draftAnyway, corrections, acceptCorrection, dismissCorrection, autofill, fillOne, acceptGuesses, continueOn, writeLetter, saveLetter, tailor, learn, setNotice, draftDespitePolicy, undo, setNever };
+  return { stop, stoppable, phase, plan, rows, error, signedOut, warnings, notice, resume, resumes, noResume: resumesRead && resumes.length === 0, selectedResumeId, selectResume, insertResume, letter, insertLetter, flow, thinking, busy, noAiHere: noAiHere && !draftAnyway, corrections, acceptCorrection, dismissCorrection, autofill, fillOne, acceptGuesses, continueOn, writeLetter, saveLetter, tailor, learn, setNotice, draftDespitePolicy, undo, setNever };
 }

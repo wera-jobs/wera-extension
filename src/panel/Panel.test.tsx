@@ -920,6 +920,13 @@ describe('the Wera panel', () => {
     expect(screen.queryByRole('button', { name: /Autofill|Save to Wera/ })).toBeNull();
   });
 
+  it('tells a new account with no resume where to add one, before Autofill (#395)', async () => {
+    fakeBackground({ info: { hasForm: true }, api: { listResumes: () => [] } });
+    render(<App handle={handle('form')} show={show()} />);
+    expect(await screen.findByText(/None in your Wera yet/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Add your resume' })).toHaveAttribute('href', expect.stringMatching(/\/welcome$/));
+  });
+
   it('says the server failed when Save fails there, rather than asking to type the job in (#426)', async () => {
     fakeBackground({ job: null, api: { addJob: () => { throw new Error('502 Bad Gateway'); } } });
     render(<App handle={handle('posting')} show={show()} />);
