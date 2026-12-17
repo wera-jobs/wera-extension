@@ -10,11 +10,12 @@ import { learnedDetails } from '../shared/details';
 import type { LearnedAnswer } from '../shared/learn';
 import { briefOf, PAST_APPLIED, type BadgeQuery, type BadgeResult, type JobConfirmed, type JobRequest, type JobContext, type SkillsMatch, type SubmitReply } from '../shared/jobs';
 import { log } from '../shared/log';
+import { wrongCredentials } from '../shared/errors';
 import { loadFlow, saveFlow } from '../shared/flow';
 import { clearProfileCache, loadProfileCache } from '../shared/profileCache';
 import { loadSettings } from '../shared/settings';
 import { submitEventName } from './submitName';
-import { loadSession, notePage, recentTabJob, rememberTabJob, tabJob, tabPages as pages } from '../shared/storage';
+import { loadSession, notePage, saveSession, recentTabJob, rememberTabJob, tabJob, tabPages as pages } from '../shared/storage';
 import { hostOf, originOf, siteOf } from '../shared/url';
 import type { FieldPurpose } from '../shared/types';
 import { quickSkillScore } from '../shared/quickSkillScore';
@@ -26,7 +27,29 @@ const SEND_TTL = 5 * 60_000;
 /** The signed-in API (null when signed out), telling open dashboards what changed. */
 export async function signedInApi(): Promise<WeraApi | null> {
   const s = await loadSession();
-  return s ? new WeraApi(s.server, s.token, undefined, (path) => void notifyDashboard(s.server, path)) : null;
+  if (!s) return null;
+  const fetcher: typeof fetch = async (...a) => {
+    const res = await fetch(...a);
+    if (res.status === 401) void sessionRefused(s.token, res.clone());
+    return res;
+  };
+  return new WeraApi(s.server, s.token, fetcher, (path) => void notifyDashboard(s.server, path));
+}
+
+/**
+ * The server no longer takes this browser's key (disconnected in Settings,
+ * the account deleted): forget it and what was kept for it, so every panel
+ * offers sign-in at once and after a reload (#394).
+ */
+async function sessionRefused(token: string, res: Response) {
+  const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+  if (typeof body?.error === 'string' && wrongCredentials(body.error)) return;
+  const now = await loadSession();
+  if (!now || now.token !== token) return;
+  log.warn('session', 'the server refused this browser\'s key: signed out');
+  await saveSession(null);
+  await clearProfileCache();
+  clearBadgeCache();
 }
 
 /** Whether a cross-origin ATS page (URL or title) clearly belongs to the candidate job. */

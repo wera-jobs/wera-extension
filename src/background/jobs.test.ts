@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WeraJob } from '../shared/api';
 import type { JobDraft } from '../shared/types';
-import { handleJobRequest } from './jobs';
+import { handleJobRequest, signedInApi } from './jobs';
 
 const base: WeraJob = {
   id: 9, company: 'Acme', title: 'SRE', url: 'https://jobs.example/acme/1', location_raw: null, location_summary: null, stage: 'scored',
@@ -233,5 +233,20 @@ describe('job requests in the background', () => {
     expect(out.find((r) => r.key === 'b')).toMatchObject({ source: null });
     expect(calls.filter((c) => c.startsWith('POST /api/ext/jobs/lookup-batch'))).toHaveLength(1);
     expect(calls.some((c) => c.startsWith('GET /api/ext/jobs/lookup'))).toBe(false);
+  });
+});
+
+describe('a key the server no longer takes (#394)', () => {
+  it('signs this browser out on the first 401, but not on a wrong password', async () => {
+    setup();
+    const local = (chrome.storage.local as unknown as { get: (k: string) => Promise<Record<string, unknown>> });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'current password is wrong' }), { status: 401 })));
+    await (await signedInApi())!.me().catch(() => {});
+    await new Promise((r) => setTimeout(r, 10));
+    expect(await local.get('wera.session')).toHaveProperty('wera.session');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'this extension was disconnected; sign in again' }), { status: 401 })));
+    await (await signedInApi())!.me().catch(() => {});
+    await new Promise((r) => setTimeout(r, 10));
+    expect(await local.get('wera.session')).toEqual({});
   });
 });
