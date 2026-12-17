@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { matchOption } from './match';
 import { formatFor } from './values';
 import { readLeverJob } from './sites/lever';
+import { readBreezyJob } from './sites/ats';
 import { jobCountry } from './places';
 import { planForm } from './plan';
 import type { Profile } from '../shared/types';
@@ -169,5 +170,18 @@ describe('Personio required marks (#423)', () => {
     const [email, phone] = collectFields(document);
     expect(email).toMatchObject({ label: 'Email', required: true });
     expect(phone).toMatchObject({ label: 'Phone', required: false });
+  });
+});
+
+describe('Breezy postings (#422)', () => {
+  it('reads the job from the banner, not the company heading', () => {
+    const url = 'https://breezy.breezy.hr/p/088ac6d52139-open-position';
+    const doc = new JSDOM(`<!doctype html><title>Open Position at MS Breezy Trial</title><body>
+      <div class="header"><a class="brand" href="/"><h1>MS Breezy Trial</h1></a></div>
+      <div class="banner"><h1>Open Position</h1><ul class="meta"><li class="location"><span>New York, NY</span></li>
+      <li class="type"><span class="polygot">Contract</span></li><li class="salary-range"><span>$1 – $5 / hr</span></li></ul></div>
+      <div class="description"><p>About the role.</p></div></body>`, { url }).window.document;
+    expect(readBreezyJob(doc, url)).toMatchObject({ title: 'Open Position', company: 'MS Breezy Trial', location: 'New York, NY', employment_type: 'contract', salary: '$1 – $5 / hr' });
+    expect(jobSummary(doc)).toEqual({ title: 'Open Position', company: 'MS Breezy Trial' });
   });
 });
