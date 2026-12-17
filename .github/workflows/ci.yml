@@ -70,6 +70,8 @@ jobs:
       WERA_API: http://127.0.0.1:8080
       WERA_E2E_EMAIL: e2e@example.com
       WERA_E2E_PASSWORD: e2e extension password
+      # The test job pages are served from 127.0.0.1, which a real server refuses to save.
+      WERA_ALLOW_PRIVATE_JOB_URLS: "1"
     steps:
       - uses: actions/checkout@v7
       - name: Check out the API
