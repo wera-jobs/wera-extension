@@ -606,8 +606,33 @@ export function startAssist(doc: Document): () => void {
   // Typing "/wera" in a box opens the same picker, and the "/wera" goes away (only on eligible inputs).
   const onInput = (e: Event) => {
     const t = e.target as HTMLElement | null;
-    if (!(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) || !t.value.endsWith('/wera') || pop) return;
-    quickInsertHere(t, () => insertText(t, t.value.slice(0, -5)));
+    if (!t || pop) return;
+    if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) {
+      if (t.value.endsWith('/wera')) quickInsertHere(t, () => insertText(t, t.value.slice(0, -5)));
+      return;
+    }
+    // Rich-text boxes (#427): "/wera" just before the cursor.
+    const rich = t.closest?.<HTMLElement>('[contenteditable="true"], [contenteditable=""], [role="textbox"]');
+    if (!rich || !isRichText(rich)) return;
+    const sel = doc.getSelection();
+    const at = sel?.rangeCount ? sel.getRangeAt(0) : null;
+    const node = at?.startContainer;
+    if (!sel || !at || !node || node.nodeType !== Node.TEXT_NODE || !rich.contains(node) || !(node.textContent ?? '').slice(0, at.startOffset).endsWith('/wera')) return;
+    quickInsertHere(rich, () => {
+      const word = doc.createRange();
+      word.setStart(node, at.startOffset - 5);
+      word.setEnd(node, at.startOffset);
+      sel.removeAllRanges();
+      sel.addRange(word);
+      // As a person deletes, so the editor keeps its own model; by hand where that isn't offered.
+      let gone: boolean;
+      try {
+        gone = doc.execCommand('delete');
+      } catch {
+        gone = false;
+      }
+      if (!gone) word.deleteContents();
+    });
   };
   const onMove = () => place();
   // A click anywhere else on the page closes the draft.

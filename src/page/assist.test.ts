@@ -204,6 +204,30 @@ describe('the Wera button', () => {
     expect(why.value).toBe('At Globex');
   });
 
+  it('/wera typed in a rich-text box opens the picker and goes away (#427)', async () => {
+    const send = chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn<(m: { type: string; method?: string; args?: unknown[] }) => Promise<unknown>>>;
+    send.mockImplementation(async (m) => {
+      if (m.type === 'wera:api' && m.method === 'applicant') return { ok: true, value: { applicant: { first_name: 'Ada' }, saved: true, sources: {}, experience: [], education: [], skills: [] } };
+      if (m.type === 'wera:api' && m.method === 'answers') return { ok: true, value: [] };
+      return null;
+    });
+    const box = document.createElement('div');
+    box.setAttribute('contenteditable', 'true');
+    box.setAttribute('aria-label', 'Why do you want to work here?');
+    box.className = 'ql-editor';
+    box.textContent = 'At /wera';
+    document.querySelector('form')!.append(box);
+    box.focus();
+    const range = document.createRange();
+    range.setStart(box.firstChild!, 8);
+    range.collapse(true);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.waitFor(() => expect(shadow()!.querySelector('.qf-row')).toBeTruthy());
+    expect(box.textContent).toBe('At ');
+  });
+
   it('leaves /wera untouched inside password fields (#283)', () => {
     document.body.innerHTML = '<form><label for="pw">Password</label><input id="pw" type="password"></form>';
     const pw = document.querySelector<HTMLInputElement>('#pw')!;
