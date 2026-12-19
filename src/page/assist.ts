@@ -27,8 +27,8 @@ const CSS = `${BASE}
 .mark { position: fixed; z-index: 2147483646; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--border);
   border-radius: 9px; background: var(--surface); box-shadow: var(--shadow); transition: transform 120ms; }
 .mark:hover { transform: scale(1.08); border-color: color-mix(in oklab, var(--accent) 50%, transparent); }
-.pop { position: fixed; z-index: 2147483647; width: min(380px, calc(100vw - 24px)); display: grid; gap: 10px; padding: 12px;
-  border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); animation: rise 160ms ease both; }
+.pop { position: fixed; z-index: 2147483647; width: min(380px, calc(100vw - 24px)); max-height: calc(100vh - 16px); overflow: auto;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); animation: rise 160ms ease both; }
 @keyframes rise { from { transform: translateY(4px); opacity: 0; } }
 .top { display: flex; align-items: center; gap: 8px; }
 .top b { font-weight: 600; font-size: 13px; }
@@ -36,28 +36,30 @@ const CSS = `${BASE}
 .x { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 7px; background: none; color: var(--faint); padding: 0; }
 .x:hover { color: var(--text); background: var(--surface-2); }
 .draft { min-height: 96px; max-height: 240px; overflow: auto; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg);
-  white-space: pre-wrap; font-size: 13px; line-height: 1.5; }
+  white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; font-size: 13px; line-height: 1.5; }
 .draft.wait { color: var(--muted); display: flex; align-items: center; gap: 8px; }
 .draft.need { color: var(--warn); }
 .spin { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .meta { color: var(--faint); font-size: 11px; display: flex; gap: 8px; align-items: center; }
-.row { display: flex; gap: 6px; flex-wrap: wrap; }
-.btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px;
-  background: var(--surface-2); font-size: 12px; font-weight: 600; }
+.row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .btn:hover { border-color: color-mix(in oklab, var(--accent) 40%, transparent); }
 .btn svg.i { width: 14px; height: 14px; }
 .btn.primary { border-color: transparent; background: var(--accent); color: var(--bg); margin-left: auto; }
 .btn.primary:hover { background: color-mix(in oklab, var(--accent) 85%, transparent); }
 .btn[disabled] { opacity: .5; cursor: default; }
-.steer { display: flex; gap: 6px; }
-.steer input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 12px; }
+.steer { display: flex; align-items: center; gap: 6px; }
+.steer .btn { width: 30px; padding: 0; }
+.steer input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 12px; }
 .steer input::placeholder { color: var(--faint); }
 .saved[hidden] { display: none; }
 .saved { padding: 8px 10px; border: 1px dashed var(--border); border-radius: 10px; font-size: 12px; color: var(--muted); display: grid; gap: 6px; }
 .saved-item { display: grid; gap: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
 .saved-item:first-of-type { border-top: 0; padding-top: 0; }
-.saved p { margin: 0; color: var(--text); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.saved .btn { justify-self: start; }
+.saved p { margin: 0; color: var(--text); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .qf-list { max-height: 220px; overflow: auto; display: grid; gap: 4px; }
 .qf-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); text-align: left; font-size: 12px; }
 .qf-row:hover { border-color: color-mix(in oklab, var(--accent) 50%, transparent); background: var(--surface-2); }
