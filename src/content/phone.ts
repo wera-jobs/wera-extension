@@ -77,7 +77,23 @@ const CODE_HINT = /\+\s?\d{1,4}\b|country|dial|calling code|flag|choose.{0,12}ex
 function widgetText(p: HTMLElement): string {
   const doc = p.ownerDocument;
   const lbl = p.id ? doc?.querySelector(`label[for="${CSS.escape(p.id)}"]`)?.textContent ?? '' : '';
-  return `${p.textContent ?? ''} ${p.getAttribute('aria-label') ?? ''} ${p.getAttribute('placeholder') ?? ''} ${p.id} ${p.getAttribute('name') ?? ''} ${p.className} ${lbl}`;
+  // A question that mentions a country ("...in the country where this job is") is no code picker (Personio).
+  return `${p.textContent ?? ''} ${p.getAttribute('aria-label') ?? ''} ${p.getAttribute('placeholder') ?? ''} ${p.id} ${p.getAttribute('name') ?? ''} ${p.className} ${lbl.trim().length <= 40 ? lbl : ''}`;
+}
+
+/**
+ * The dial code a flag picker beside the box is set to ("Change country, selected Sweden (+46)"),
+ * or ''. A national number typed there becomes a number of that country.
+ */
+export function pickedCode(el: HTMLElement): string {
+  let n: HTMLElement | null = el.parentElement;
+  for (let depth = 0; n && depth < 4; depth++, n = n.parentElement) {
+    const flag = n.querySelector<HTMLElement>('.iti__selected-country, .iti__selected-flag, .iti__selected-dial-code');
+    if (!flag) continue;
+    const says = `${flag.getAttribute('aria-label') ?? ''} ${flag.getAttribute('title') ?? ''} ${flag.textContent ?? ''}`;
+    return /\+\s?(\d{1,4})\b/.exec(says)?.[1] ?? '';
+  }
+  return '';
 }
 
 /** Whether the phone box shares its block with a country-code picker (Greenhouse's flag list, intl-tel-input) or enforces a 10-digit national mask. */

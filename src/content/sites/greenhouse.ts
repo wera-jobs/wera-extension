@@ -20,6 +20,12 @@ const NAMES: [RegExp, FieldPurpose | null][] = [
   [/^discipline--\d+$|^educations\[\d+\]\.discipline_id$/, 'edu_major'],
   [/^start-(month|year)--\d+$|^educations\[\d+\]\.start_date\.(month|year)$/, 'edu_start'],
   [/^end-(month|year)--\d+$|^educations\[\d+\]\.end_date\.(month|year)$/, 'edu_end'],
+  // The employment block ("company-name-0", "start-date-year-0"): its start is a job's, not when the person can start.
+  [/^company-name-\d+$/, 'exp_company'],
+  [/^title-\d+$/, 'exp_title'],
+  [/^start-date-(month|year)-\d+$/, 'exp_start'],
+  [/^end-date-(month|year)-\d+$/, 'exp_end'],
+  [/^current-role-\d+(_\d+)?$/, 'exp_current'],
   [/^gender$/, 'gender'],
   [/^hispanic_ethnicity$/, 'hispanic'],
   [/^race$/, 'race'],

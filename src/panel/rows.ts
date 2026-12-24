@@ -2,6 +2,7 @@
 // enter and how filling went, and the rules for which rows Wera fills,
 // asks the AI about, drafts, or leaves to the user. Pure functions, so
 // each rule can be tested on its own.
+import { DIAL_CODE_ONLY } from '../content/phone';
 import { LETTER, RESUME } from '../shared/markers';
 import { SELF_ID } from '../shared/selfId';
 import type { FieldPlan, FillStatus, PagePlan } from '../shared/types';
@@ -21,6 +22,8 @@ export interface Row extends FieldPlan {
   chosen?: boolean;
   /** The person filled it on the page, not Wera (#447). */
   byPerson?: boolean;
+  /** Wera filled it and the person changed it since. */
+  edited?: boolean;
   /** What to ask the AI, when the label alone is not the whole question (see followUpOf). */
   asked?: string;
   /** Wera has a value but the person decides each time (salary): offered with one click, never entered by itself. */
@@ -55,7 +58,7 @@ export function rowsFor(plan: PagePlan, sources: Record<string, string> = {}, po
   return plan.fields.map((f): Row => ({
     ...f,
     source: f.source === 'details' && f.purpose && sources[f.purpose] ? (sources[f.purpose] === 'resume' ? 'resume' : 'profile') : f.source,
-    checked: f.value !== '' && f.group !== 'consent' && f.current === '',
+    checked: f.value !== '' && f.group !== 'consent' && (f.current === '' || (f.purpose === 'phone' && DIAL_CODE_ONLY.test(f.current.trim()))),
     status: f.current !== '' && (f.current === f.value || f.value === RESUME || f.value === LETTER) ? 'already' : undefined,
   })).map((r) => (r.value && r.current === '' && isSalary(r) ? asSalaryOffer(r, postingPay) : r));
 }
@@ -70,7 +73,7 @@ const OPEN_TEXT_PROMPT = /\b(why|tell us|describe|explain|what excites|what inte
 
 /** Fields worth asking the AI about: empty, not answered by anything Wera knows, and not the user's to answer. */
 export function needsSuggestion(r: Row): boolean {
-  return !r.never && !r.trap && !r.abroad && !ONLY_THEIRS.test(r.label) && r.label.trim() !== '' && r.value === '' && r.current === '' && r.entry == null && !(r.purpose && NOT_FOR_AI.has(r.purpose))
+  return !r.never && !r.trap && !r.abroad && !r.leave && !ONLY_THEIRS.test(r.label) && r.label.trim() !== '' && r.value === '' && r.current === '' && r.entry == null && !(r.purpose && NOT_FOR_AI.has(r.purpose))
     && (r.group === 'details' || r.group === 'other' || (r.group === 'questions' && r.kind !== 'textarea' && !needsDraft(r)))
     && r.kind !== 'file' && r.kind !== 'checkbox';
 }
@@ -172,7 +175,7 @@ export function needsYou(rows: Row[]): Row[] {
     if (r.status === 'review') return true;
     if (isGuess(r)) return true;
     // Work rights abroad are listed even when optional: an empty answer there can read as a no.
-    return r.group === 'consent' || r.group === 'self_id' || (r.required && r.current === '') || (!!r.abroad && r.current === '');
+    return r.group === 'consent' || (r.group === 'self_id' && r.current === '') || (r.required && r.current === '') || (!!r.abroad && r.current === '');
   });
 }
 
@@ -273,6 +276,6 @@ export function parsedDifferently(rows: Row[]): Row[] {
     && (r.source === 'details' || r.source === 'profile' || r.source === 'resume' || r.entry != null)
     && r.value !== RESUME_MARK && r.value !== LETTER_MARK
     // A phone box's dial code alone is its picker's default, not something read from the resume (#418).
-    && !(r.purpose === 'phone' && /^\+\d{1,4}$/.test(r.current.trim()))
+    && !(r.purpose === 'phone' && DIAL_CODE_ONLY.test(r.current.trim()))
     && !sameValue(r.current, r.value, r.purpose ?? null));
 }

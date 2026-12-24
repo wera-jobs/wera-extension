@@ -171,6 +171,8 @@ export interface FieldPlan {
   ownWords?: boolean;
   /** Work rights for a job in another country: the person answers, never the AI. */
   abroad?: boolean;
+  /** Optional notes nobody has to write: not worth asking the AI about. */
+  leave?: boolean;
 }
 
 /** The button that moves a multi-page application on. */
@@ -214,6 +216,8 @@ export interface FillItem {
   /** The field's label and kind when read: finds it again if the page re-rendered it (Ashby does after each answer). */
   label?: string;
   kind?: string;
+  /** The job or school block it is in: every block asks for a "Title". */
+  entry?: number;
   /** Wera chose this value without being sure: the field is outlined for the user to check. */
   check?: boolean;
 }

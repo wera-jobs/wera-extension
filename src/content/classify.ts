@@ -27,7 +27,7 @@ const RULES: [FieldPurpose, RegExp][] = [
   ['middle_name', /middle[\s_-]*(name|initial)|tussenvoegsel|segundo nombre/],
   ['first_name', /first[\s_-]*name|given[\s_-]*name|forename|\bfname\b|\bvorname\b|\bprenom\b|\bvoornaam\b|primer nombre/],
   ['last_name', /last[\s_-]*name|surname|family[\s_-]*name|\blname\b|\bnachname\b|\bfamilienname\b|nom de famille|\bapellidos?\b|\bachternaam\b/],
-  ['full_name', /^(please (state|enter|provide|list) )?(your )?(full |legal |your )*name\b|full[\s_-]*name|legal[\s_-]*name|vollstandiger name|vor-? und nachname|nom complet|nombre completo|nombre y apellidos|volledige naam|^(vor-? und )?name$|^nom$|^nombre$/],
+  ['full_name', /^(please (state|enter|provide|list) )?(your )?(full |legal |your )*name\b(?! (one|two|three|four|five|a|an|any|some|each|your|at least|of (?!(the )?(applicant|candidate)))\b)|full[\s_-]*name|legal[\s_-]*name|vollstandiger name|vor-? und nachname|nom complet|nombre completo|nombre y apellidos|volledige naam|^(vor-? und )?name$|^nom$|^nombre$/],
   ['referral', /referred (you|by)|refer you\b|who referred|referr(al|er)('s)? (name|email)|name of (the )?(person|employee|individual) who referred|employee referral|were you referred|what'?s their name( or email)?|their name or email/],
   ['email', /e-?mail|courriel|correo electronico/],
   // "Have you worked at or consulted for GitLab?": the resume says (only when it names this company, see plan.ts).
@@ -47,9 +47,11 @@ const RULES: [FieldPurpose, RegExp][] = [
   // "Will you require a work permit?", "Will you need us to support your immigration case?"; holding one is being authorized.
   ['authorized_to_work', /\b(hold|have|possess)\b.{0,12}\b(valid )?(work|working) permit/],
   ['needs_sponsorship', /\b(require|need)s?\b.{0,30}\b(work permit|working permit|immigration (case|support|assistance|sponsorship)|visa support)|support (for )?your immigration|visumsunterstutzung|besoin d.?un visa|requiere patrocinio/],
-  ['visa_status', /visa (status|type)|immigration status|current (work )?visa|type of (work )?visa/],
+  ['visa_status', /visa (status|type)|immigration status|work authori[sz]ation status|status of (your )?work authori[sz]ation|current (work )?visa|type of (work )?visa/],
   ['needs_sponsorship', /\b(require|need|seeking)s?\b.{0,30}\b(visa|h-?1b|visum)\b/],
-  ['authorized_to_work', /(authori[sz]ed|eligible|legally (able|permitted)) to work|work authori[sz]ation|right to work|arbeitserlaubnis|autorisation de travail|permis de travail|autorizacion de trabajo|permiso de trabajo|werkvergunning|recht om te werken/],
+  // "Will you require Acme to file a petition or application for employment-based status on your behalf?"
+  ['needs_sponsorship', /\b(require|need)s?\b.{0,60}\b(file|submit|commence)\b.{0,30}\b(petition|application)\b.{0,60}\b(status|visa|employment)\b/],
+  ['authorized_to_work', /(authori[sz]ed|eligible|legally (able|permitted)) (to work|to be employed|for (employment|work))\b|work authori[sz]ation|right to work|arbeitserlaubnis|autorisation de travail|permis de travail|autorizacion de trabajo|permiso de trabajo|werkvergunning|recht om te werken/],
   // Plain relocation questions and "based in or willing to relocate to <cities>" (checked in plan.ts for abroad/city).
   ['willing_to_relocate', /^(are|would|will|can) you (be )?(currently )?(based in or |located in or )?(willing|open|able|prepared)( and able)? to relocate\b|^(i am |i'm )?(willing|open) to relocate\b|^(open to )?relocation\??$|umzugsbereit|pret a demenager|dispuesto a reubicarse|bereid te verhuizen/],
   // "Are you a Singapore citizen?" (not "citizen or permanent resident": that is about authorization).
@@ -81,7 +83,7 @@ const RULES: [FieldPurpose, RegExp][] = [
   ['graduation_year', /^(?!.*\b(high school|secondary)\b).*\bgraduat|abschlussjahr|annee d.?obtention|ano de graduacion|afstudeerjaar/],
   ['gpa', /\bgpa\b|grade point|notendurchschnitt/],
   ['major', /^(?!.*\bminor\b).*(\bmajor\b|field of study|discipline|concentration|area of study|studienfach|fachrichtung|domaine d.?etudes|campo de estudio|studierichting)/],
-  ['degree', /^(?!.*\b(pursuing|working toward)\b).*(\bdegree\b|level of education|highest education|studienabschluss|\babschluss\b|\bdiplome\b|niveau d.?etudes|nivel de estudios|opleidingsniveau|\bdiploma\b)/],
+  ['degree', /^(?!.*\b(pursuing|working toward)\b).*(\bdegree\b|level of (completed )?education|highest (completed )?education|studienabschluss|\babschluss\b|\bdiplome\b|niveau d.?etudes|nivel de estudios|opleidingsniveau|\bdiploma\b)/],
   // The school itself, not something at it ("the grading scale used by your current school").
   ['school', /^(?!.*\b(minor|grading|start date|high school|year|district|type|level)\b).*(^(your |name of (your )?|current |most recent )?(school|university|college|institution)\b|(which|what|select a) (school|university|college|institution)|(school|university|college) (name|attended)|name of (your )?(school|university|college)|hochschule|universitat|universite|universidad|universiteit|hogeschool|opleidingsinstelling)/],
   // Total years, with general qualifiers or the role ("... full time, industry do you have as a software engineer?", #306).
@@ -155,12 +157,13 @@ export function classify(f: Field): FieldPurpose | null {
 const YES_NO_WORD = /^(are|do|does|did|have|has|had|will|would|is|can|could|were|was|should|may)\b/;
 const YES_NO_CHOICE = /^(yes|no|ja|nein|oui|non|si|nee|n\/a|maybe|not sure|prefer not|decline)\b/i;
 
-// Dots that end no sentence: "(e.g. H-1B)", "in the U.S. today".
-const ABBREVIATED = /\b(?:e\.g|i\.e|etc|vs|u\.s\.a|u\.s|u\.k)\./gi;
+// Dots that end no sentence: "(e.g. H-1B)", "in the U.S. today", "Acme, Inc. to file".
+const ABBREVIATED = /\b(?:e\.g|i\.e|etc|vs|u\.s\.a|u\.s|u\.k|inc|corp|ltd|co|dr)\./gi;
 
 /** The sentence of a label that asks: its question when it has one ("Based in Austin. Are you nearby?"), else all of it. */
 function asked(label: string): string {
-  const question = label.replace(ABBREVIATED, (m) => m.replace(/\./g, '')).match(/[^.?!:]*\?/g)?.map((q) => q.trim()).find((q) => q.split(/\s+/).length >= 2);
+  // Nor a decimal's: "GPA (on a 4.0 scale)".
+  const question = label.replace(ABBREVIATED, (m) => m.replace(/\./g, '')).replace(/(\d)\.(?=\d)/g, '$1').match(/[^.?!:]*\?/g)?.map((q) => q.trim()).find((q) => q.split(/\s+/).length >= 2);
   return question ?? label;
 }
 
@@ -176,6 +179,15 @@ const HIGH_SPECIFICITY_LONG = new Set<FieldPurpose>(['salary_expectation', 'link
 // Short answers a form may give a big box: the box's size does not make them essays.
 const SHORT_ANSWERS = new Set<FieldPurpose>(['start_date', 'salary_expectation', 'notice_period', 'major', 'how_heard', 'referral']);
 const SELF_ID_LONG = new Set<FieldPurpose>(['hispanic', 'race', 'gender', 'veteran', 'disability', 'transgender', 'sexual_orientation', 'lgbtq', 'needs_sponsorship', 'authorized_to_work', 'authorized_no_sponsorship', 'over_18', 'consent', 'previously_employed', 'cover_letter', 'resume', 'work_preference', 'willing_to_travel']);
+
+const LANGUAGE_LEVEL = /^(a1|a2|b1|b2|c1|c2)\b|^(beginner|elementary|basic|intermediate|upper.intermediate|advanced|fluent|proficient|native|mother tongue|conversational|professional working|limited working|full professional)\b/i;
+
+/** Whether a label asks for the street, city, state and code together. */
+export function asksFullAddress(label: string): boolean {
+  return !/e-?mail|web|\burl\b|\bip\b/i.test(label) && label.length <= 160
+    && (/\b(full|complete|entire) (home |mailing |street |residential |current |physical |permanent )*address\b/i.test(label)
+      || /\baddress\b.{0,30}\b(city|town)\b.{0,20}\b(state|province|zip|postal)/i.test(label));
+}
 
 function generic(f: Field): FieldPurpose | null {
   // Aliases from the remote rules (#143): a label the built-in rules misread, fixed without a release.
@@ -195,6 +207,8 @@ function generic(f: Field): FieldPurpose | null {
   // A follow-up to another answer ("If yes, please mention your Acme email address") asks
   // something only the user knows, not the detail it names.
   if (/^\(?if (yes|no|so|applicable|you answered|you selected|other)\b/.test(label)) return f.kind === 'textarea' ? 'question' : null;
+  // The whole address in one box ("full home address, including city, state & zip code"), however big the box.
+  if ((f.kind === 'text' || f.kind === 'textarea') && asksFullAddress(label)) return 'address';
   // Office phone extension text/tel boxes ("Phone Extension", "Ext.") are never a country calling code or phone number.
   if ((f.kind === 'text' || f.inputType === 'tel') && /^(phone )?ext(ension)?\.?$/.test(label.trim())) return null;
   // Choice widgets explicitly labeled "Extension" / "Country Extension" are calling-code pickers.
@@ -225,6 +239,14 @@ function generic(f: Field): FieldPurpose | null {
   if (/if (it is |it's )?different|if applicable.*name/.test(label)) return null;
   // Cisgender and transgender as the choices: the transgender question, however it is worded ("I identify as:", #409).
   if (f.options.some((o) => /\bcis(gender)?\b/i.test(o.label)) && f.options.some((o) => /\btrans(gender)?\b/i.test(o.label))) return 'transgender';
+  // Which currency, not how much.
+  if (CHOICE_KINDS.has(f.kind) && /\bcurrency\b/.test(label)) return null;
+  // "What is the town, city, or borough that you reside in?", however big the box.
+  if ((f.kind === 'text' || f.kind === 'textarea') && label.length <= 160 && /^(what|which|in (what|which))\b.{0,30}\b(city|town)\b.{0,30}\b(you (currently |presently )?(live|reside|are (located|based))|(are|do) you (currently |presently |primarily )?(live|reside|located|based))/.test(label)) {
+    return /\b(state|province|country)\b/.test(label) ? 'location' : 'city';
+  }
+  // How well they know a language ("A1"... "C2", "Fluent"), not which ones: the details list only the languages.
+  if (CHOICE_KINDS.has(f.kind) && f.options.filter((o) => LANGUAGE_LEVEL.test(o.label.trim())).length >= 3) return null;
   // A choice list of races is the race question, whatever its heading says first ("Race: Hispanic or Latino - ...").
   if (f.options.length >= 3 && (f.options.map((o) => o.label.toLowerCase()).join('|').match(/\bwhite\b|\bblack\b|\basian\b|hawaiian|two or more/g) ?? []).length >= 2) return 'race';
   // An open box that asks a question about a detail ("How are you using AI in your current role?") wants an answer, not the detail.

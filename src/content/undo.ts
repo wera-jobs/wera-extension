@@ -140,8 +140,13 @@ async function putBack(f: Field, b: Before): Promise<boolean> {
     case 'choice': {
       if (!b.value) {
         // A custom dropdown back to empty: its own clear control, when it has one.
-        const box = f.el.closest('[class*="control" i], [class*="select" i], [role="group"]') ?? f.el.parentElement;
-        const clear = box?.querySelector<HTMLElement>('[aria-label*="clear" i], [class*="clear-indicator" i], [class*="clearIndicator" i]');
+        // Looked for around the box, never past a neighbour's field (the box's own class says "select" too).
+        const CLEAR = '[aria-label*="clear" i], [class*="clear-indicator" i], [class*="clearIndicator" i]';
+        let clear: HTMLElement | null = null;
+        for (let n = f.el.parentElement, i = 0; n && i < 6 && !clear; i++, n = n.parentElement) {
+          if (n.querySelectorAll('input:not([type="hidden"]), select, textarea').length > 1) break;
+          clear = n.querySelector<HTMLElement>(CLEAR);
+        }
         if (!clear) return false;
         press(clear);
         return true;
