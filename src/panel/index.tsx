@@ -3,7 +3,7 @@
 // the toolbar icon). React, styled with the dashboard's design inside a
 // closed shadow root that is put back if the page rebuilds itself.
 import { readTab, writeTab } from '../shared/tabStore';
-import { StrictMode, useCallback, useEffect, useMemo, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { PageHandle } from '../page';
 import type { ApplicationStatus } from '../shared/api';
@@ -88,6 +88,15 @@ function useWide(): boolean {
   }, []);
   return wide;
 }
+
+/** Whether the panel has stepped aside for the page's own modal dialog, and who wants to know. */
+let aside = false;
+const onAside = new Set<() => void>();
+const watchAside = (tell: () => void) => {
+  onAside.add(tell);
+  return () => void onAside.delete(tell);
+};
+const useAside = () => useSyncExternalStore(watchAside, () => aside);
 
 /** While the panel is open on a wide window, the page makes room, so the panel never covers the site (its Apply button, the form). */
 function usePageRoom(active: boolean) {
@@ -201,7 +210,8 @@ export function App({ handle, show }: { handle: PageHandle; show: Show }) {
   // The site confirmed the application: say so, then leave the page (or close the tab).
   const confirmed = page.submitted && page.submitted.state !== 'off' && page.submitted !== seenReply ? page.submitted : null;
   const wide = useWide();
-  usePageRoom(shown && open && !confirmed && wide);
+  const steppedAside = useAside();
+  usePageRoom(shown && open && !confirmed && wide && !steppedAside);
   if (gone && justHidden && server !== undefined) {
     return <HiddenToast onUndo={() => { setGone(false); setJustHidden(false); }} onDone={() => setJustHidden(false)}
       onHide={(how) => { setJustHidden(false); hideMore(how); }} />;
@@ -290,6 +300,11 @@ function mount(handle: PageHandle, first: { tabId: number; open?: boolean; fill?
       modal = false; // no :modal in this browser
     }
     host.style.visibility = modal ? 'hidden' : '';
+    // The page keeps its whole width meanwhile: an empty strip would push its dialog off center.
+    if (modal !== aside) {
+      aside = modal;
+      for (const tell of onAside) tell();
+    }
   };
   stepAsideForModal();
   keep.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });

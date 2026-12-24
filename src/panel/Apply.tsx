@@ -410,6 +410,8 @@ function stateOf(r: Row): 'done' | 'check' | 'todo' | 'filling' {
   if (r.status === 'filling') return 'filling';
   if (r.status === 'filled' && (r.drafted || r.chosen)) return 'check';
   if (r.status === 'filled' || r.status === 'already') return 'done';
+  // Answered on the page before Wera came, and left as it was (a "+1 US" picker set by the site).
+  if (!r.status && r.current !== '') return 'done';
   return 'todo';
 }
 
@@ -418,8 +420,9 @@ const SOURCE: Record<string, string> = { details: 'Details', profile: 'Profile',
 
 function CompletionRow({ r, onUndo, onNever }: { r: Row; onUndo: (id: string) => void; onNever: (r: Row, on: boolean) => void }) {
   const st = stateOf(r);
-  const value = r.value === RESUME ? 'resume' : r.value === LETTER ? 'cover letter' : r.result || r.value;
-  const from = (st === 'done' || st === 'check') && r.source ? SOURCE[r.source] : undefined;
+  const own = !r.status && r.current !== '';
+  const value = own ? r.current : r.value === RESUME ? 'resume' : r.value === LETTER ? 'cover letter' : r.result || r.value;
+  const from = !own && (st === 'done' || st === 'check') && r.source ? (r.edited || r.byPerson ? SOURCE.you : SOURCE[r.source]) : undefined;
   return (
     <li className="group">
       <div className="flex items-center">
@@ -434,7 +437,7 @@ function CompletionRow({ r, onUndo, onNever }: { r: Row; onUndo: (id: string) =>
         {from && <span className="shrink-0 rounded bg-surface-2 px-1 text-[9px] font-medium text-muted" title={`From: ${from}`}>{from}</span>}
         {r.never && <span className="shrink-0 rounded bg-surface-2 px-1 text-[9px] font-medium text-faint">never</span>}
       </button>
-      {(st === 'done' || st === 'check') && (
+      {!own && (st === 'done' || st === 'check') && (
         <button type="button" aria-label={`Undo ${rowLabel(r)}`} title="Put this field back as it was" onClick={() => onUndo(r.id)}
           className="ml-0.5 rounded p-1 text-faint opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-text focus:opacity-100"><Undo2 className="size-3" /></button>
       )}

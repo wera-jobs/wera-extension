@@ -309,7 +309,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
 
   /** Fills rows in the page; each ticks off as its frame reports it. Returns the results. */
   const fill = useCallback(async (list: Row[]): Promise<FillResult[]> => {
-    const items = list.filter((r) => r.checked && r.value !== '').map((r) => ({ id: r.id, value: r.value, label: r.label, kind: r.kind, check: r.chosen || undefined }));
+    const items = list.filter((r) => r.checked && r.value !== '').map((r) => ({ id: r.id, value: r.value, label: r.label, kind: r.kind, entry: r.entry, check: r.chosen || undefined }));
     if (!items.length || halt.current.on) return [];
     const queued = new Set(items.map((i) => i.id));
     setRows((rs) => rs.map((r) => (queued.has(r.id) ? { ...r, status: 'filling', result: undefined } : r)));
@@ -387,7 +387,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       }
       await answered(batch);
     }));
-    if (failed && !halt.current.on) warn(describeError(cause, `Wera's AI couldn't answer ${failed} field${failed === 1 ? '' : 's'}; they are listed below`), cause);
+    if (failed && !halt.current.on) warn(describeError(cause, `Wera's AI couldn't answer ${failed} field${failed === 1 ? '' : 's'}: fill them in yourself`), cause);
   }, [api, fill, jobId, merge, orStop, posting, settings.aiSuggest, warn]);
 
   /** Answers open questions: the user's earlier answer when the question matches, else a draft (three at a time). */
@@ -538,7 +538,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     if (reported.current || !runId) return;
     reported.current = true;
     const fields = latest.current.filter((r) => r.purpose).map((r) => ({
-      purpose: r.purpose!, kind: r.kind, filled: r.status === 'filled' && !r.byPerson, changed: !r.byPerson && changedIds.current.has(r.id),
+      purpose: r.purpose!, kind: r.kind, filled: (r.status === 'filled' || changedIds.current.has(r.id)) && !r.byPerson, changed: !r.byPerson && changedIds.current.has(r.id),
     }));
     changedIds.current = new Set();
     if (fields.length) void api.addRunFields(runId, siteRef.current || host, fields).catch((e: unknown) => log.warn('autofill', 'reporting the page\'s fields failed', e));
@@ -811,6 +811,10 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       if (nextVal === prevVal) return;
       // Their own answer changed again is no correction of Wera's (#447).
       if (!row.byPerson) changedIds.current.add(id);
+      // The panel shows what the page holds now; a field they emptied is open again, and stays theirs.
+      setRows((rs) => rs.map((r) => (r.id !== id ? r : nextVal
+        ? { ...r, result: nextVal, edited: true }
+        : { ...r, status: undefined, result: undefined, current: '', checked: false, edited: true, drafted: undefined, chosen: undefined, note: 'you emptied it' })));
       if (!nextVal) return;
       if (row.group === 'questions' || row.group === 'other') {
         if (!settings.learn) return;
