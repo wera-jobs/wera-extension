@@ -203,6 +203,16 @@ export function formatFor(el: HTMLInputElement | HTMLTextAreaElement, value: str
     if (!d) return null;
     return type === 'month' ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}` : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   }
+  if (purpose === 'start_date' || purpose === 'graduation_year' || purpose === 'today') {
+    // The order the box shows (placeholder "MM/DD/YYYY") or its label asks ("Today's Date (MM/DD/YY Format)", #408),
+    // number-only boxes too (#444).
+    const shape = dateShape(el);
+    const d = shape ? parseDate(value) : null;
+    if (shape && d) {
+      const part = { mm: pad(d.getMonth() + 1), dd: pad(d.getDate()), yyyy: String(d.getFullYear()), yy: String(d.getFullYear()).slice(-2) };
+      return shape.parts.map((p) => part[p]).join(shape.sep);
+    }
+  }
   if (numericOnly && purpose !== 'phone' && purpose !== 'postal_code') {
     const m = /(\d[\d,]*(?:\.\d+)?)\s*(k)?/i.exec(value);
     if (!m) return null;
@@ -225,15 +235,6 @@ export function formatFor(el: HTMLInputElement | HTMLTextAreaElement, value: str
   }
   if (purpose === 'state' && el instanceof HTMLInputElement && el.maxLength === 2) {
     return stateAbbr(value);
-  }
-  if (purpose === 'start_date' || purpose === 'graduation_year' || purpose === 'today') {
-    // The order the box shows (placeholder "MM/DD/YYYY") or its label asks ("Today's Date (MM/DD/YY Format)", #408).
-    const shape = dateShape(el);
-    const d = shape ? parseDate(value) : null;
-    if (shape && d) {
-      const part = { mm: pad(d.getMonth() + 1), dd: pad(d.getDate()), yyyy: String(d.getFullYear()), yy: String(d.getFullYear()).slice(-2) };
-      return shape.parts.map((p) => part[p]).join(shape.sep);
-    }
   }
   return value;
 }
