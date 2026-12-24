@@ -41,6 +41,8 @@ const scoreWait = (i: number) => (i < 10 ? 3000 : i < 30 ? 15_000 : 30_000);
  */
 export function usePanelPage(handle: PageHandle, signedIn: boolean, formFrames = 0) {
   const [state, setState] = useState<PanelPage>({ handle, info: null, job: null, loading: true, error: '', newStep: 0, submitted: handle.submitted, form: null });
+  // A read from before the sign-in was known did not ask Wera for the job: it counts as still reading.
+  const [readAs, setReadAs] = useState<boolean | null>(null);
   const run = useRef(0);
   const hasFormRef = useRef(false);
   hasFormRef.current = !!state.info?.hasForm;
@@ -52,6 +54,7 @@ export function usePanelPage(handle: PageHandle, signedIn: boolean, formFrames =
       const info = await frames('read');
       const job = signedIn ? await sendSafe<WeraJob | null>({ type: 'wera:job-resolve', url: location.href, title: handle.title || info.draft?.title || '', referrer: document.referrer, company: info.draft?.company || handle.company || '', posting: handle.kind === 'posting' || !!info.draft }) : null;
       if (mine === run.current) {
+        setReadAs(signedIn);
         setState((s) => ({
           ...s,
           info,
@@ -63,7 +66,9 @@ export function usePanelPage(handle: PageHandle, signedIn: boolean, formFrames =
       }
     } catch (e) {
       log.warn('page', 'reading the page failed', e);
-      if (mine === run.current) setState((s) => ({ ...s, loading: false, error: describeError(e, "Couldn't read this page") }));
+      if (mine !== run.current) return;
+      setReadAs(signedIn);
+      setState((s) => ({ ...s, loading: false, error: describeError(e, "Couldn't read this page") }));
     }
   }, [handle, signedIn]);
 
@@ -139,7 +144,7 @@ export function usePanelPage(handle: PageHandle, signedIn: boolean, formFrames =
   }, []);
   const clearNewStep = useCallback(() => setState((s) => ({ ...s, newStep: 0 })), []);
   const clearSubmitted = useCallback(() => setState((s) => ({ ...s, submitted: null })), []);
-  return { ...state, refresh, setJob, noteForm, clearNewStep, clearSubmitted };
+  return { ...state, loading: state.loading || readAs !== signedIn, refresh, setJob, noteForm, clearNewStep, clearSubmitted };
 }
 
 export type PanelPageState = ReturnType<typeof usePanelPage>;

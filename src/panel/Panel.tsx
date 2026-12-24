@@ -132,7 +132,7 @@ function Main(props: PanelProps & { api: WeraApi; kind: 'form' | 'posting' | nul
       {page.submitted && <Submitted api={api} page={page} />}
       <JobHeader api={api} page={page} kind={viewKind} />
       {page.error && <Notice tone="bad">{page.error}</Notice>}
-      {viewKind === 'form' ? <Apply {...props} /> : <Posting api={api} page={page} tabId={props.tabId} addRequest={adding ? props.addRequest : undefined} onAddDone={() => setAddDone(props.addRequest?.n ?? 0)} onUseForm={() => setForceFormUrl(location.href)} />}
+      {viewKind === 'form' ? <Apply {...props} /> : <Posting api={api} page={page} tabId={props.tabId} tailorRequest={props.tailorRequest} addRequest={adding ? props.addRequest : undefined} onAddDone={() => setAddDone(props.addRequest?.n ?? 0)} onUseForm={() => setForceFormUrl(location.href)} />}
       {page.job ? <Fit api={api} page={page} /> : (page.info || !page.loading) && <QuickMatch api={api} page={page} onScore={viewKind === 'form' ? scoreJob : undefined} />}
       {(page.info || !page.loading) && !page.submitted && (
         <Referrals key={`${page.job?.id ?? ''}|${page.job?.company || page.info?.draft?.company || page.handle.company || ''}|${page.job?.title || page.info?.draft?.title || page.handle.title || ''}`}

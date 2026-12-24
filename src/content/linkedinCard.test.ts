@@ -150,7 +150,7 @@ describe('the LinkedIn inline card (#302)', () => {
       return b!;
     });
     tailor.click();
-    expect(sendMessage).toHaveBeenCalledWith({ type: 'wera:panel-ensure', open: true, action: 'tailor' });
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'wera:panel-ensure', open: true, tailor: true });
     stop();
   });
 });
