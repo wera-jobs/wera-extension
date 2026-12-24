@@ -5,7 +5,7 @@
 import type { FieldPurpose } from '../shared/types';
 import { classify } from './classify';
 import { ENTRY_PURPOSES } from './entries';
-import { collectFields, isHidden } from './fields';
+import { collectFields, type Field, isHidden } from './fields';
 import { siteFor } from './sites';
 
 const SIGN_IN = /^(sign|log) ?in\b/i;
@@ -36,7 +36,9 @@ export function accountWall(doc: Document): string | null {
 /** Whether the page is a pre-form consent, privacy, or location/language step. */
 export function consentWall(doc: Document): string | null {
   const fields = collectFields(doc, undefined, true);
-  const purposes = fields.map(classify);
+  // A box to look something up (a job board's "Search..." by place) is no step of an application.
+  const looksUp = (f: Field) => /^search\b/i.test(f.label) || /^search\b/i.test(f.el.getAttribute('placeholder') ?? '') || /\bsearch\b/.test(f.hints) || !!f.el.closest('[role="search"]');
+  const purposes = fields.map((f) => (looksUp(f) ? null : classify(f)));
   if (purposes.some((p) => p !== null && CORE_APPLICATION.has(p))) return null;
   const nonConsent = purposes.filter((p) => p !== 'consent');
   if (nonConsent.length > MOST_PRE_FORM_FIELDS) return null;

@@ -18,6 +18,8 @@ const EDU_ATTR = /education|school|academic/i;
 const REF_ATTR = /reference|referee|emergency.?contact/i;
 const REF_HEAD = /^(professional |personal )?references?\b|^referees?\b|^emergency contact/i;
 const EXP_HEAD = /^(my )?(work|professional|employment|job|relevant)? ?(experience|history|employment)s?\b|^employment|^work history|^previous employ|^employer/i;
+// "Employment Questions", "Employment Eligibility": the employer's own questions, not a job the person held.
+const NOT_A_SECTION = /question|eligib|authori[sz]|verification|preference|desired|disclos|\bequal\b|\bstatus\b|\btype\b|agreement|\bterms\b/i;
 const EDU_HEAD = /^(my )?education|^schools?\b|^academic|^degrees?\b|^educational background/i;
 const HEADINGS = 'h1, h2, h3, h4, h5, h6, legend, [role="heading"]';
 
@@ -40,6 +42,7 @@ export function sectionOf(el: HTMLElement): Block | null {
     if (h) {
       const t = headingText(h);
       if (REF_HEAD.test(t)) return 'reference';
+      if (NOT_A_SECTION.test(t)) return null;
       if (EDU_HEAD.test(t)) return 'education';
       if (EXP_HEAD.test(t)) return 'experience';
       if (h.tagName !== 'LEGEND') return null;
@@ -80,8 +83,16 @@ const DATE_LABEL = /\b(date|from|to|start|end|began|until|month|year|mm|yyyy|gra
 const END = /\b(to|end|until|left|graduat\w*|completion|completed|finish)\b/i;
 const START = /\b(from|start|began|beginning|started)\b/i;
 
+// A question in full ("Are you authorized to work in the US for any company?") names a company or a
+// title without asking for one. Those a block does ask: "What was your title?", "Do you still work here?".
+const FULL_QUESTION = /^(are|is|do|does|did|have|has|had|will|would|can|could|may|should|how|why|if|please (describe|explain))\b/i;
+const BLOCK_QUESTION = /\b(still|currently|presently) (work|employed|there|here)|\bwork(ing)? (here|there)\b|\bcurrent (job|role|position|employer)\b|\b(did you (do|leave|start|graduate|receive|earn|complete|study|major|attend)|you graduated?)\b|describe (your|the) (role|duties|responsibilit|work|job|position|achievement|accomplish)/i;
+
 /** What a field in a job or school block asks; null when it is not one of a block's usual fields. */
 export function entryPurpose(f: Field, section: Section): EntryPurpose | null {
+  if (FULL_QUESTION.test(f.label.trim()) && f.label.trim().split(/\s+/).length >= 6 && !BLOCK_QUESTION.test(f.label)) return null;
+  // "What is your highest level of completed education?" is asked once, about the person, not of each school.
+  if (/\bhighest\b.{0,40}\beducation\b/i.test(f.label)) return null;
   const text = `${f.label} ${f.hints}`.toLowerCase();
   const isDate = f.inputType === 'date' || f.inputType === 'month' || DATE_LABEL.test(text) || datePart(f) != null;
   if (section === 'experience') {

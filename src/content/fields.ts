@@ -209,6 +209,29 @@ function groupTitle(group: Element): string {
   return labelledBy(scope, group.getAttribute('aria-labelledby')) || clean(group.getAttribute('aria-label'));
 }
 
+/** The block of choices a nameless radio belongs to on a page that marks no group (Gem): the nearest with another radio and nothing else. */
+function radioBlock(el: HTMLElement): Element | null {
+  for (let n = parentOf(el), i = 0; n && i < 5; i++, n = parentOf(n)) {
+    const controls = [...n.querySelectorAll<HTMLInputElement>(FIELDS)].filter((c) => c.type !== 'hidden');
+    if (controls.some((c) => c.type !== 'radio' || c.name)) return null;
+    if (controls.length > 1) return n;
+  }
+  return null;
+}
+
+/** What is written before a block of choices, in the part of the page that holds only them. */
+function textBefore(block: Element): string {
+  const own = block.querySelectorAll(FIELDS).length;
+  for (let n: Element | null = block, i = 0; n && i < 5; i++, n = parentOf(n)) {
+    if (n.querySelectorAll(FIELDS).length > own) return '';
+    const before: string[] = [];
+    for (let s = n.previousElementSibling; s && !s.querySelector(FIELDS) && !s.matches(FIELDS); s = s.previousElementSibling) before.unshift(textOf(s));
+    const said = clean(before.join(' '));
+    if (said) return said;
+  }
+  return '';
+}
+
 // What an upload's button says, not what it takes.
 const UPLOAD_WORDS = /^(attach|upload|browse|(upload|choose|select|add)( a)? files?( or drop it here)?|drop .*|drag .*|click to upload.*)$/i;
 // What an upload's own text adds about the files it takes: "10MB size limit"
@@ -267,7 +290,9 @@ function rawLabel(el: HTMLElement, groupName?: string): string {
     const bare = !raw.trim() || bareUpload(raw);
     const group = bare ? el.closest('[role="group"], fieldset') : null;
     const shown = bare ? (group && groupTitle(group)) || textOver(el, raw) || raw : raw;
-    return shown.replace(UPLOAD_NOISE, '').trim() || shown;
+    const name = shown.replace(UPLOAD_NOISE, '').trim();
+    // "Please attach your cover letter" is all the name it has.
+    return name && !/^(please|kindly)$/i.test(name) ? name : shown;
   }
   // Nothing near it says: the text over the block it sits in.
   if (!raw.trim()) return textOver(el, '').slice(0, 300);
@@ -300,8 +325,17 @@ function labelText(el: HTMLElement, groupName?: string): string {
       const l = scope.querySelector(`label[for="${CSS.escape(el.id)}"]`);
       if (l && textOf(l)) return textOf(l);
     }
+    // A label tied to its box only by its own id ("crc-label-rec-form_123" for "rec-form_123", Zoho Recruit).
+    const name = (el as HTMLInputElement).name;
+    if (name && name.length >= 6) {
+      const l = scope.querySelector(`label[id$="${CSS.escape(name)}"]:not([for])`);
+      if (l && textOf(l)) return textOf(l);
+    }
     const parentLabel = el.closest('label');
     if (parentLabel && textOf(parentLabel)) return textOf(parentLabel);
+    // A date box never shows its placeholder: the text right before it says which date (Breezy's say "Company").
+    const before = /^(date|month)$/.test((el as HTMLInputElement).type) ? el.previousElementSibling : null;
+    if (before && !before.matches(FIELDS) && !before.querySelector(FIELDS) && clean(before.textContent) && clean(before.textContent).length <= 60) return clean(before.textContent);
     const aria = clean(el.getAttribute('aria-label'));
     if (aria && !NO_NAME.test(aria) && !(bareUpload(aria) && (el as HTMLInputElement).type === 'file')) return aria;
     const host = hostOf(el);
@@ -312,6 +346,8 @@ function labelText(el: HTMLElement, groupName?: string): string {
       if (hostLbl && !NO_NAME.test(hostLbl)) return hostLbl;
     }
   }
+  // A country code picker named only "Search", beside its phone box (Rippling).
+  if (!groupName && el.getAttribute('role') === 'combobox' && el.closest('[data-testid*="phone" i][data-testid$="code" i]')) return 'Country code';
   const w = wrapper(el, groupName);
   const wt = textOf(w, groupName);
   if (wt) return wt.slice(0, 300);
@@ -334,9 +370,31 @@ function optionLabel(input: HTMLInputElement): string {
   return clean(next?.textContent) || clean(input.value);
 }
 
-/** Required by the page, or marked so in its label as shown ("Email *", "Phone ✱", "(required)"). */
+// A label's class that draws its marker in CSS ("_required_f7cvd_91" on Ashby): the text has no "*".
+const REQUIRED_CLASS = /(^|[\s_-])required([\s_-]|$)/i;
+const OPTIONAL_CLASS = /(^|[\s_-])(not|non|un)-?_?required|optional/i;
+const markedByClass = (l: Element) => {
+  const c = l.getAttribute('class') ?? '';
+  return REQUIRED_CLASS.test(c) && !OPTIONAL_CLASS.test(c);
+};
+
+/** Whether the title of the question a control answers is styled as required, up to the block that holds other questions too. */
+function titleMarked(el: HTMLElement): boolean {
+  const own = el.id ? scopeOf(el).querySelector(`label[for="${CSS.escape(el.id)}"]`) : null;
+  if (own && markedByClass(own)) return true;
+  const name = (el as HTMLInputElement).name;
+  let n: Element | null = el;
+  for (let i = 0; n && i < 6; i++, n = parentOf(n)) {
+    const others = [...n.querySelectorAll<HTMLInputElement>(FIELDS)].some((c) => c !== el && !el.contains(c) && c.type !== 'hidden' && !(name && c.name === name));
+    if (others) return false;
+    if ([...n.querySelectorAll(':scope > label, :scope > legend')].some(markedByClass)) return true;
+  }
+  return false;
+}
+
+/** Required by the page, or marked so in its label as shown ("Email *", "Phone ✱", "(required)", a label styled as required). */
 function isRequired(el: HTMLElement, raw: string): boolean {
-  return (el as HTMLInputElement).required || el.getAttribute('aria-required') === 'true' || MARKER.test(raw) || /\(required\)/i.test(raw);
+  return (el as HTMLInputElement).required || el.getAttribute('aria-required') === 'true' || MARKER.test(raw) || /\(required\)/i.test(raw) || titleMarked(el);
 }
 
 /** A combobox element around a real input (ARIA 1.1 style): the input is the field. */
@@ -344,7 +402,7 @@ function isWrappingListbox(el: Element): boolean {
   return el.tagName !== 'INPUT' && el.tagName !== 'SELECT' && el.tagName !== 'TEXTAREA' && !!el.querySelector(CONTROLS);
 }
 
-const PLACEHOLDER = /^(select|choose|please (select|choose)|--|pick)/i;
+const PLACEHOLDER = /^(select|choose|please (select|choose)|--|pick)|^-\s*none\s*-$/i;
 
 /**
  * Text of a widget or option, including text projected through `<slot>`
@@ -432,7 +490,8 @@ function yesNoButtons(button: HTMLElement, readonly = false): Field | null {
   if (!parent) return null;
   // A button wrapped one level (each in its own span or div) still counts as the row's.
   const unwrap = (c: Element): HTMLElement | null => (isChoiceButtonEl(c) ? c as HTMLElement : c.children.length === 1 && c.firstElementChild && isChoiceButtonEl(c.firstElementChild) ? c.firstElementChild as HTMLElement : null);
-  const row = (p: HTMLElement) => [...p.children].map(unwrap);
+  // A hidden input kept beside the buttons carries the answer for the form (Ashby): it is no cell of the row.
+  const row = (p: HTMLElement) => [...p.children].filter((c) => !(c instanceof HTMLInputElement && (c.type === 'hidden' || isHidden(c) || c.tabIndex === -1))).map(unwrap);
   let box: HTMLElement = parent;
   let cells = row(box);
   if (cells.some((c) => !c) && parent.parentElement && parent.children.length === 1) {
@@ -538,8 +597,10 @@ function mergeTickGroups(fields: Field[]): Field[] {
     const raw = others.length ? '' : groupTitle(group);
     if (!raw) continue;
     const first = boxes[0]!;
+    const marked = [...group.querySelectorAll(':scope > label, :scope > legend')].some(markedByClass);
+    const about = named(first.el, raw);
     replaced.set(first, {
-      id: first.id, kind: 'checkboxes', ...named(first.el, raw), hints: first.hints, autocomplete: '', inputType: 'checkbox', el: first.el,
+      id: first.id, kind: 'checkboxes', ...about, required: about.required || marked, hints: first.hints, autocomplete: '', inputType: 'checkbox', el: first.el,
       options: boxes.map((b) => ({ label: b.label, value: (b.el as HTMLInputElement).value, el: b.el })),
     });
     for (const b of boxes.slice(1)) replaced.set(b, null);
@@ -618,7 +679,9 @@ export function collectFields(page: ParentNode, found?: Trap[], readonly = false
     }
 
     if (type === 'radio' || (type === 'checkbox' && input.name)) {
-      const groupEl = !input.name ? node.closest('fieldset, [role="radiogroup"], [role="group"]') : null;
+      const marked = !input.name ? node.closest('fieldset, [role="radiogroup"], [role="group"]') : null;
+      const block = !input.name && !marked && type === 'radio' ? radioBlock(node) : null;
+      const groupEl = marked ?? block;
       const localKey = (el: Element) => {
         let n = unnamedIds.get(el);
         if (n == null) unnamedIds.set(el, (n = ++unnamedSeq));
@@ -626,11 +689,16 @@ export function collectFields(page: ParentNode, found?: Trap[], readonly = false
       };
       const groupName = input.name || (groupEl ? (idFor(groupEl, readonly) || localKey(groupEl)) : localKey(node));
       const key = `${type}:${groupName}`;
-      const sameName = input.name ? scopeOf(node).querySelectorAll(`input[type="${type}"][name="${CSS.escape(input.name)}"]`).length : (groupEl ? groupEl.querySelectorAll('input[type="radio"]').length : 1);
+      // Ashby names each box after its choice, so "Prefer not to answer" repeats in every question: the
+      // boxes of one question are the ones in its fieldset.
+      const own = type === 'checkbox' && input.name ? node.closest('fieldset') : null;
+      const lone = !!own && [...own.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].some((c) => c.name !== input.name)
+        && own.querySelectorAll(`input[type="checkbox"][name="${CSS.escape(input.name)}"]`).length === 1;
+      const sameName = lone ? 1 : input.name ? scopeOf(node).querySelectorAll(`input[type="${type}"][name="${CSS.escape(input.name)}"]`).length : (groupEl ? groupEl.querySelectorAll('input[type="radio"]').length : 1);
       if (type === 'radio' || sameName > 1) {
         let g = groups.get(key);
         if (!g) {
-          const groupRaw = !input.name && groupEl ? (groupTitle(groupEl) || (groupEl instanceof HTMLElement ? rawLabel(groupEl) : '')) : rawLabel(node, input.name || undefined);
+          const groupRaw = !input.name && groupEl ? (groupTitle(groupEl) || (block && textBefore(block)) || (groupEl instanceof HTMLElement ? rawLabel(groupEl) : '')) : rawLabel(node, input.name || undefined);
           g = {
             id: idFor(node, readonly), kind: type === 'radio' ? 'radio' : 'checkboxes', ...named(node, groupRaw), hints, autocomplete: '',
             inputType: type, el: node, options: [],
