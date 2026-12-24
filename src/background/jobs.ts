@@ -15,7 +15,7 @@ import { loadFlow, saveFlow } from '../shared/flow';
 import { clearProfileCache, loadProfileCache } from '../shared/profileCache';
 import { loadSettings } from '../shared/settings';
 import { submitEventName } from './submitName';
-import { forgetTabJob, loadSession, notePage, saveSession, recentTabJob, rememberTabJob, tabJob, tabPages as pages } from '../shared/storage';
+import { forgetTabJob, loadSession, notePage, saveSession, recentTabJob, rememberTabJob, tabJob, tabPage } from '../shared/storage';
 import { hostOf, originOf, otherPosting, siteOf } from '../shared/url';
 import { isJobSiteHost } from '../shared/jobSites';
 import type { FieldPurpose } from '../shared/types';
@@ -180,7 +180,7 @@ export async function handleJobRequest(msg: JobRequest, tabId: number, tabUrl: s
     case 'wera:job-learn': {
       if (!api) return null;
       const [keys] = await Promise.all([
-        msg.entries.length ? learnDetails(api, msg.entries, (await pages())[tabId]?.draft?.location) : Promise.resolve([] as string[]),
+        msg.entries.length ? learnDetails(api, msg.entries, (await tabPage(tabId))?.draft?.location) : Promise.resolve([] as string[]),
         msg.answers?.length ? learnAnswers(api, tabId, msg.answers) : Promise.resolve(0),
       ]);
       return keys;
@@ -194,7 +194,7 @@ export async function handleJobRequest(msg: JobRequest, tabId: number, tabUrl: s
       return job;
     }
     case 'wera:job-context': {
-      const draft = (await pages())[tabId]?.draft;
+      const draft = (await tabPage(tabId))?.draft;
       const job = api ? await resolveJob(api, tabId, tabUrl, draft?.title, '', draft?.company).catch(() => null) : null;
       const posting = draft ? { company: draft.company, title: draft.title, description: draft.description } : null;
       return { jobId: job?.id ?? null, posting: job ? { company: job.company, title: job.title, description: '' } : posting } satisfies JobContext;
@@ -335,7 +335,7 @@ function sameApplication(seen: { formHost?: string } | undefined, url: string, t
  */
 export async function learnAnswers(api: WeraApi, tabId: number, answers: LearnedAnswer[]): Promise<number> {
   if (!(await loadSettings()).learn) return 0;
-  const [bank, seen] = await Promise.all([api.answers().catch(() => []), pages().then((p) => p[tabId])]);
+  const [bank, seen] = await Promise.all([api.answers().catch(() => []), tabPage(tabId)]);
   const known = new Map(bank.map((a) => [answerKey(a.question), a.answer]));
   const company = seen?.draft?.company ?? '';
   const fresh = answers
@@ -359,7 +359,7 @@ export async function learnAnswers(api: WeraApi, tabId: number, answers: Learned
  */
 async function submitted(api: WeraApi, tabId: number, url: string, tabUrl = url): Promise<SubmitReply> {
   const settings = await loadSettings();
-  const seen = (await pages())[tabId];
+  const seen = await tabPage(tabId);
   const host = hostOf(url);
   const flow = host ? await loadFlow(tabId, host) : null;
   const formSeen = !!seen?.formAt && Date.now() - seen.formAt < FORM_TTL && sameApplication(seen, url, tabUrl);

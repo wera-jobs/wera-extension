@@ -2,7 +2,7 @@
 // the run it reports to Wera, and whether the user pressed Continue (so
 // the panel fills the next page when it appears, even after a page load).
 // Session storage: gone when the browser closes.
-import { session } from './session';
+import { readTab, writeTab } from './tabStore';
 
 export interface Flow {
   /** The autofill run in Wera (0 until the first page is filled). */
@@ -22,46 +22,32 @@ const APPLYING = 'wera.applying';
 const APPLYING_TTL = 15 * 60_000;
 const TTL = 3 * 3600_000;
 
-async function all(): Promise<Record<string, Flow>> {
-  const got = await session().get(KEY);
-  return (got[KEY] as Record<string, Flow> | undefined) ?? {};
-}
-
 /** The tab's application in progress, if it is recent and on the same site. */
 export async function loadFlow(tabId: number, host: string): Promise<Flow | null> {
-  const f = (await all())[tabId];
+  const f = await readTab<Flow>(KEY, tabId);
   return f && f.host === host && Date.now() - f.at < TTL ? f : null;
 }
 
 export async function saveFlow(tabId: number, f: Flow | null): Promise<void> {
-  const map = await all();
-  if (f) map[tabId] = { ...f, at: Date.now() };
-  else delete map[tabId];
-  for (const [k, v] of Object.entries(map)) if (Date.now() - v.at > TTL) delete map[k];
-  await session().set({ [KEY]: map });
+  await writeTab(KEY, tabId, f && { ...f, at: Date.now() });
 }
 
 /** The user pressed Apply with Wera on this tab: the application that shows next fills itself. */
 export async function markApplying(tabId: number): Promise<void> {
-  const got = await session().get(APPLYING);
-  await session().set({ [APPLYING]: { ...(got[APPLYING] as Record<string, number> | undefined), [tabId]: Date.now() } });
+  await writeTab(APPLYING, tabId, Date.now());
 }
 
 /** Whether the user pressed Apply with Wera on this tab moments ago; it counts once. */
 export async function takeApplying(tabId: number): Promise<boolean> {
-  const got = await session().get(APPLYING);
-  const map = { ...(got[APPLYING] as Record<string, number> | undefined) };
-  const at = map[tabId];
+  const at = await readTab<number>(APPLYING, tabId);
   if (at == null) return false;
-  delete map[tabId];
-  await session().set({ [APPLYING]: map });
+  await writeTab(APPLYING, tabId, null);
   return Date.now() - at < APPLYING_TTL;
 }
 
 /** When the user pressed Apply with Wera on this tab, if no application has taken it yet (it is still waiting). */
 export async function applyingSince(tabId: number): Promise<number | null> {
-  const got = await session().get(APPLYING);
-  const at = (got[APPLYING] as Record<string, number> | undefined)?.[tabId];
+  const at = await readTab<number>(APPLYING, tabId);
   return at != null && Date.now() - at < APPLYING_TTL ? at : null;
 }
 

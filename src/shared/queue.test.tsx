@@ -57,7 +57,7 @@ describe('application queue (#150)', () => {
     expect(chrome.tabs.create).toHaveBeenCalledTimes(1);
     expect(chrome.tabs.create).toHaveBeenCalledWith({ url: 'https://jobs.example/1', active: false });
     expect(await loadQueue()).toMatchObject([{ status: 'filling', tabId: 100 }]);
-    expect(Object.keys((session['wera.applying'] as Record<string, number>) ?? {})).toEqual(['100']);
+    expect(Object.keys(session).filter((k) => k.startsWith('wera.applying'))).toEqual(['wera.applying.100']);
     expect(chrome.alarms.create).toHaveBeenCalledWith('wera-queue', expect.objectContaining({ when: expect.any(Number) }));
   });
 
