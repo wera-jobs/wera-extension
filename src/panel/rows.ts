@@ -19,6 +19,8 @@ export interface Row extends FieldPlan {
   drafted?: boolean;
   /** Wera entered a choice it inferred (see mayChoose): the user should check it. */
   chosen?: boolean;
+  /** The person filled it on the page, not Wera (#447). */
+  byPerson?: boolean;
   /** What to ask the AI, when the label alone is not the whole question (see followUpOf). */
   asked?: string;
   /** Wera has a value but the person decides each time (salary): offered with one click, never entered by itself. */

@@ -14,7 +14,7 @@ import { asksOwnWords, trapMeaning, uniqueTraps, type Trap } from '../shared/tra
 import { LETTER, RESUME } from '../shared/markers';
 import { SELF_ID } from '../shared/selfId';
 import { classify } from './classify';
-import { rememberBefore } from './undo';
+import { forgetBefore, rememberAfter, rememberBefore } from './undo';
 import { ariaChecked, byId, collectFields, isPressed, isRichText, isWorkdayPrompt, listboxValue, type Field } from './fields';
 import { attachFile, base64ToFile, comboboxChoice, enterValue, mark, setNativeValue, uploadedFileName, verifyFileUpload, wait } from './fill';
 import { isPlaceholderOption, matchOption } from './match';
@@ -559,7 +559,8 @@ async function applyNow(root: ParentNode, items: FillItem[], opts: ApplyOptions,
       const purpose = f ? classify(f) : null;
       const res: FillResult = { id: item.id, label: f?.label.slice(0, 160) ?? '', purpose, status: 'review', required: f?.required ?? false };
       // Undo (#271): the field as it was before Wera's first write to it.
-      if (f?.el.isConnected && !f.trap && !user?.inside(f.el)) rememberBefore(f, currentValue(f));
+      const before = f?.el.isConnected && !f.trap && !user?.inside(f.el) ? currentValue(f) : null;
+      const noted = f && before != null ? rememberBefore(f, before) : false;
       try {
         if (!f || !f.el.isConnected) {
           res.note = 'this field is no longer on the page';
@@ -642,6 +643,12 @@ async function applyNow(root: ParentNode, items: FillItem[], opts: ApplyOptions,
         log.error('fill', `"${res.label}" failed`, e);
         res.status = 'review';
         res.note = `Wera hit a problem filling this one (${e instanceof Error ? e.message : String(e)}): fill it yourself`;
+      }
+      if (f && before != null) {
+        // A field Wera did not fill keeps nothing to undo, unless the try left something in it.
+        const now = currentValue(f);
+        if (res.status === 'filled' || now !== before) rememberAfter(f.id, now);
+        else if (noted) forgetBefore(f.id);
       }
       if (f && res.status === 'filled') mark(f.el, item.check ? 'review' : 'filled');
       else if (f && res.status === 'review') mark(f.el, 'review');

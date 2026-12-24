@@ -106,6 +106,7 @@ function fakeBackground(opts: { signedIn?: boolean; job?: WeraJob | null; info?:
       session: {
         get: vi.fn(async (k: string) => (k in session ? { [k]: session[k] } : {})),
         set: vi.fn(async (o: Record<string, unknown>) => void Object.assign(session, o)),
+        remove: vi.fn(async (k: string | string[]) => [k].flat().forEach((x) => delete session[x])),
       },
       onChanged: { addListener: (f: never) => changed.add(f), removeListener: (f: never) => changed.delete(f) },
     },
@@ -116,7 +117,7 @@ function fakeBackground(opts: { signedIn?: boolean; job?: WeraJob | null; info?:
 }
 
 const handle = (kind: 'form' | 'posting' | null): PageHandle => ({ kind, title: 'SRE', company: 'Acme', draft, submitted: null, canApply: false, subscribe: () => () => {} });
-const show = (over: Partial<Show> = {}): Show => ({ tabId: 5, initial: true, collapsedHere: false, opens: 0, toggles: 0, fills: 0, adds: 0, formFrames: 0, ...over });
+const show = (over: Partial<Show> = {}): Show => ({ tabId: 5, initial: true, collapsedHere: false, opens: 0, toggles: 0, fills: 0, tailors: 0, adds: 0, formFrames: 0, ...over });
 
 afterEach(() => {
   cleanup(); // before the fake chrome goes: unmounting unhooks its listeners
@@ -177,6 +178,7 @@ describe('the Wera panel', () => {
       fields: [
         field('w1', 'First name', { purpose: 'first_name', value: 'Ada', source: 'details', group: 'details' }),
         field('w2', 'Phone', { purpose: 'phone', value: '4695550101', source: 'details', group: 'details' }),
+        field('w3', 'City', { purpose: 'city', group: 'details' }),
       ],
       next: { id: 'n1', label: 'Next', final: false }, errors: 0, site: 'Workday',
     };
@@ -185,12 +187,16 @@ describe('the Wera panel', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Autofill$/ }));
     await finished();
     emit({ type: 'wera:frame-event', frameId: 0, event: { type: 'wera:field-changed', id: 'w2', value: '214 555 0199' } });
+    emit({ type: 'wera:frame-event', frameId: 0, event: { type: 'wera:field-changed', id: 'w3', value: 'Dallas' } });
+    emit({ type: 'wera:frame-event', frameId: 0, event: { type: 'wera:field-changed', id: 'w3', value: 'Plano' } });
     await userEvent.click(screen.getByRole('button', { name: /Continue to the next page/ }));
     await waitFor(() => expect(calls.find((c) => c.name === 'addRunFields')).toBeTruthy());
     const [runId, system, fields] = calls.find((c) => c.name === 'addRunFields')!.args as [number, string, unknown[]];
     expect(runId).toBe(3);
     expect(system).toBe('Workday');
-    expect(fields).toEqual([{ purpose: 'first_name', kind: 'text', filled: true, changed: false }, { purpose: 'phone', kind: 'text', filled: true, changed: true }]);
+    expect(fields).toEqual([{ purpose: 'first_name', kind: 'text', filled: true, changed: false }, { purpose: 'phone', kind: 'text', filled: true, changed: true },
+      // Left for the person, who answered it and then changed their mind: neither Wera's fill nor a correction of it (#447).
+      { purpose: 'city', kind: 'text', filled: false, changed: false }]);
     expect(JSON.stringify(fields)).not.toContain('555');
   });
 
@@ -621,6 +627,13 @@ describe('the Wera panel', () => {
     await finished();
   });
 
+  it('"Tailor resume" on the page saves the job and tailors at once (#446)', async () => {
+    const { calls } = fakeBackground({ info: { hasForm: false }, api: { listResumes: () => [{ id: 1, title: 'Main', job_id: null, is_default: true }], tailorResume: () => ({ id: 2 }), jobResume: () => null } });
+    render(<App handle={handle('posting')} show={show({ tailors: 1 })} />);
+    await waitFor(() => expect(calls.filter((c) => c.name === 'tailorResume')).toHaveLength(1));
+    expect(calls.findIndex((c) => c.name === 'addJob')).toBeLessThan(calls.findIndex((c) => c.name === 'tailorResume'));
+  });
+
   it('applies from the posting: saves the job, presses Apply, and fills what opens', async () => {
     const { calls, session } = fakeBackground({ info: { hasForm: false, apply: 'Apply now' }, frames: { 'press-apply': () => ({ ok: true }) } });
     render(<App handle={handle('posting')} show={show()} />);
@@ -628,37 +641,37 @@ describe('the Wera panel', () => {
     await screen.findByText(/Opening the application/);
     expect(calls.some((c) => c.name === 'addJob')).toBe(true);
     expect(calls.some((c) => c.name === 'press-apply')).toBe(true);
-    expect(session['wera.applying']).toHaveProperty('5');
+    expect(session['wera.applying.5']).toEqual(expect.any(Number));
   });
 
   it('fills on arrival when the user asked from the posting, once', async () => {
     const plan: PagePlan = { fields: [field('w1', 'First name', { purpose: 'first_name', value: 'Ada', source: 'details', group: 'details' })], next: null, errors: 0 };
     const applied: string[] = [];
     const { session } = fakeBackground({ job, info: { hasForm: true }, frames: formPageFrames(plan, ({ items }) => applied.push(...items.map((i) => i.id))) });
-    session['wera.applying'] = { 5: Date.now() };
+    session['wera.applying.5'] = Date.now();
     render(<App handle={handle('form')} show={show()} />);
     await waitFor(() => expect(applied).toEqual(['w1']));
     await finished();
-    expect(session['wera.applying']).toEqual({});
+    expect(session).not.toHaveProperty(['wera.applying.5']);
   });
 
   it('says so when the application does not open, even after the site reloads the posting', async () => {
     // The 19 Nov live test (bunq): the press "worked" and nothing opened, for minutes, with no word.
     const { session } = fakeBackground({ job, info: { hasForm: false, apply: 'Apply' } });
-    session['wera.applying'] = { 5: Date.now() - 11_000 };
+    session['wera.applying.5'] = Date.now() - 11_000;
     render(<App handle={handle('posting')} show={show()} />);
     expect(await screen.findByText(/The application didn't open\. Press the site's own Apply button/)).toBeInTheDocument();
   });
 
   it('keeps quiet while the application may still be opening, or once it opened elsewhere', async () => {
     const { session } = fakeBackground({ job, info: { hasForm: false, apply: 'Apply' } });
-    session['wera.applying'] = { 5: Date.now() - 2_000 };
+    session['wera.applying.5'] = Date.now() - 2_000;
     const { unmount } = render(<App handle={handle('posting')} show={show()} />);
     await screen.findByRole('button', { name: /Apply with Wera/ });
     expect(screen.queryByText(/didn't open/)).toBeNull();
     unmount();
     // A new tab took the press (passApplying): this tab has nothing waiting.
-    session['wera.applying'] = {};
+    delete session['wera.applying.5'];
     render(<App handle={handle('posting')} show={show()} />);
     await screen.findByRole('button', { name: /Apply with Wera/ });
     expect(screen.queryByText(/didn't open/)).toBeNull();
