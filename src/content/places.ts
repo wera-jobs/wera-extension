@@ -80,6 +80,12 @@ export function sameCountry(a: string, b: string): boolean {
  * word ("join us").
  */
 export function countryIn(question: string): string {
+  const found = countriesIn(question);
+  return found.length === 1 ? found[0]! : '';
+}
+
+/** Every country a question names. */
+export function countriesIn(question: string): string[] {
   const found = new Set<string>();
   const text = ` ${norm(question)} `;
   for (const [c, other] of COUNTRIES) {
@@ -90,7 +96,7 @@ export function countryIn(question: string): string {
     }
   }
   if (/\bU\.?S\.?A?\b(?!\w)/.test(question.replace(/\bus\b/g, ''))) found.add('United States');
-  return found.size === 1 ? [...found][0]! : '';
+  return [...found];
 }
 
 /**

@@ -823,14 +823,14 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
         return;
       }
       if ((row.group === 'details' || row.group === 'self_id') && applicant.current) {
-        const diff = detailCorrection(applicant.current, row.purpose, nextVal);
+        const diff = detailCorrection(applicant.current, row.purpose, nextVal, row.label, jobPlace);
         if (!diff) return;
         setCorrections((prev) => [...prev.filter((c) => c.key !== diff.key), { id, key: diff.key, label: rowLabel(row), from: diff.from, to: diff.to }]);
       }
     };
     chrome.runtime.onMessage.addListener(onMessage);
     return () => chrome.runtime.onMessage.removeListener(onMessage);
-  }, [api, posting.company, settings.learn]);
+  }, [api, posting.company, settings.learn, jobPlace]);
 
   /** Saves a corrected detail to the person's Wera profile. */
   const acceptCorrection = useCallback(async (c: DetailCorrection) => {

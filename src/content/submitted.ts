@@ -6,7 +6,8 @@ const SUBMITTED = [
   /thank(s| you) for (applying|your application|submitting)/i,
   /application (has been |was )?(successfully )?(submitted|received|sent)/i,
   /we('ve| have) received your application/i,
-  /your application is (complete|in)/i,
+  // "Your application is incomplete", "in progress" and "in draft" say it was not sent (#441).
+  /your application is (complete\b|(in|under|being) review|in\s*([!.]|$))/i,
   /successfully applied/i,
   /vielen dank f[uü]r ihre bewerbung|bewerbung (erfolgreich )?(gesendet|eingegangen|abgeschickt)/i,
   /merci pour votre candidature|votre candidature a (bien )?[eé]t[eé] (envoy[eé]e|re[cç]ue)/i,

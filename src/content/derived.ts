@@ -7,7 +7,7 @@
 import type { Applicant, Profile } from '../shared/types';
 import { yearsAsked, yearsWorked } from '../shared/years';
 import { degreeLevel, expandMajor } from './match';
-import { norm, stateName, US_NAMES } from './places';
+import { countryNamed, norm, sameCountry, stateName, US_NAMES } from './places';
 
 export { yearsAsked, yearsWorked } from '../shared/years';
 
@@ -25,6 +25,10 @@ const city = (s: string) => norm(s.split(',')[0] ?? '');
 
 const LEVEL_RANK: Record<string, number> = { high_school: 1, associate: 2, bachelor: 3, master: 4, doctorate: 5 };
 const expandField = expandMajor;
+
+// A question that takes something else instead ("or higher" only names the same thing's next steps).
+const OR_ELSE = /\bor\b(?!\s+(?:higher|above|greater|more|better|beyond|advanced|an? (?:higher|advanced))\b)/i;
+const DEGREE = /\b(degree|diploma|bachelor|master|doctorate|ph\.?d|associate)/i;
 
 function educationAnswer(q: string, a: Applicant | Profile): Derived | null {
   if (!/^(?:is|are|do|does|did|have|has)\b/i.test(q)) return null;
@@ -54,8 +58,9 @@ function educationAnswer(q: string, a: Applicant | Profile): Derived | null {
 
   // 2. Degree-level yes/no: "Do you have a Bachelor's degree (or higher)?"
   if (/\b(degree|diploma|bachelor|master|doctorate|ph\.?d|associate)\b/i.test(q)) {
-    const askedLevel = degreeLevel(q);
-    const askedRank = LEVEL_RANK[askedLevel] ?? 0;
+    // "A Bachelor's or Master's degree": either will do, so the lowest one asked.
+    const ranks = q.split(/\bor\b/i).map((part) => LEVEL_RANK[degreeLevel(part)] ?? 0).filter((r) => r > 0);
+    const askedRank = ranks.length ? Math.min(...ranks) : 0;
     if (askedRank > 0) {
       let bestRank = 0;
       let bestLabel = '';
@@ -69,6 +74,16 @@ function educationAnswer(q: string, a: Applicant | Profile): Derived | null {
       }
       if (bestRank >= askedRank) {
         return { value: 'Yes', why: `your resume lists ${bestLabel}` };
+      }
+      // "... or equivalent experience", "... or 5+ years of experience" (#438): enough years are a
+      // yes, and too low a degree is no "no".
+      if (OR_ELSE.test(q)) {
+        const asked = yearsAsked(q);
+        const have = yearsWorked(a);
+        if (asked != null && have != null && have >= asked && /\byears?(?: of)?(?: (?:relevant|professional|work|working|industry))* experience\s*\??$/i.test(q)) {
+          return { value: 'Yes', why: `you have ${have} years of experience` };
+        }
+        return null;
       }
       // If education is non-empty and the user's highest degree is strictly below the asked level (e.g. Bachelor's vs PhD), answer No locally.
       if (bestRank > 0 && bestRank < askedRank && !/\b(pursuing|enrolled|working toward|expected)\b/i.test(q)) {
@@ -106,6 +121,8 @@ export function derivedAnswer(question: string, a: Applicant | Profile, ctx: { j
   if (asked != null) {
     const have = yearsWorked(a);
     if (have == null) return null;
+    // "5+ years of experience or a Master's degree": the years alone don't settle it.
+    if (have < asked && OR_ELSE.test(q) && (DEGREE.test(q) || /\bor (an? )?equivalent\b/i.test(q))) return null;
     // Fewer years in all than asked: fewer with any one tool too. A sure no.
     if (have < asked) return { value: 'No', why: `you have ${have} year${have === 1 ? '' : 's'} of experience` };
     // Enough years in all: a sure yes only when the question is about experience in general.
@@ -146,6 +163,15 @@ export function derivedAnswer(question: string, a: Applicant | Profile, ctx: { j
   }
   // "Are you currently located in / based in the US / Texas / Austin?"
   const located = /\b(?:currently )?(?:located|based|living|reside|residing) in (?:the )?([a-z .]+?)(?:\?|$| or | and |,)/i.exec(q);
+  // "In the US or Canada?": yes for either, no only when every place is a country and none is theirs (#438).
+  const either = located && /^are you|^do you/i.test(q) ? placesOffered(q.slice(located.index)) : [];
+  if (either.length > 1) {
+    const mine = a.country ?? '';
+    if (!mine) return null;
+    const lives = either.some((p) => sameCountry(p, mine) || norm(p) === home || (!!a.state && norm(p) === norm(stateName(a.state))));
+    if (lives) return { value: 'Yes', why: `you live in ${[a.city, a.state, a.country].filter(Boolean).join(', ')}` };
+    return either.every((p) => countryNamed(p)) ? { value: 'No', why: `you live in ${mine}` } : null;
+  }
   if (located && /^are you|^do you/i.test(q)) {
     const place = norm(located[1] ?? '');
     const country = norm(a.country ?? '');
@@ -162,6 +188,16 @@ export function derivedAnswer(question: string, a: Applicant | Profile, ctx: { j
   return null;
 }
 
+/** The places "in the US, Canada or Mexico" offers; none when it offers no choice. A state after its city is part of it. */
+function placesOffered(text: string): string[] {
+  const said = /\bin (?:the )?([^?;()]+)/i.exec(text)?.[1] ?? '';
+  if (!/\bor\b/i.test(said)) return [];
+  return said.split(/\bor\b/i).flatMap((side) => {
+    const parts = side.split(',').map((p) => p.trim().replace(/^(?:the|in|in the)\s+/i, '')).filter(Boolean);
+    return parts.filter((p, i) => i === 0 || !!countryNamed(p) && p.length > 2 || /^(US|UK)$/.test(p));
+  });
+}
+
 /**
  * The employer an "employed by/with/at X" question names: undefined when it
  * names none, null when it names a kind of employer (a government agency, a
@@ -171,15 +207,23 @@ export function namedEmployer(q: string): string | null | undefined {
   if (!/^(are|have|were|do) you\b/i.test(q.trim())) return undefined;
   // The last "employed by" names the company: "employed with or have been
   // employed by Deloitte".
-  const last = [...q.matchAll(/\b(?:employed|worked|working) (?:by|with|at|for) (?:the )?/gi)].at(-1);
+  const last = [...q.matchAll(/\b(?:employed (?:by|with|at|for)|(?:worked|working) (?:at|for)) (?:the )?/gi)].at(-1);
   if (!last) return undefined;
+  // Only the person's own employment: "experience working at a startup", "comfortable working at
+  // heights" and "a relative employed by Acme" ask something else (#437).
+  if (!EMPLOYMENT.test(q.slice(0, last.index).trim())) return undefined;
   const raw = /^[^?,.;:()]*/.exec(q.slice(last.index + last[0].length))?.[0].trim();
   if (!raw) return undefined;
+  // An employer's name is capitalized: "have you worked at heights" names none.
+  if (/^work/i.test(last[0]) && !/^[A-Z0-9]/.test(raw)) return undefined;
   const name = raw.split(/\s+(?:or|and|in|as|within|during|at any|since|before|prior)\b/i)[0]!.trim();
   if (!name || /^(a|an|any|one|our|this|us|another|the same|same)\b/i.test(name)) return null;
   if (/\b(government|agency|federal|competitor|client|customer|vendor|supplier|military|company|companies|employer|organization|firm|subsidiar|affiliate)/i.test(name)) return null;
   return name;
 }
+
+// What may stand between "are you" and "employed by".
+const EMPLOYMENT = /^(?:are|have|were|do|did) you(?:[\s,()/]+(?:you|are|were|have|has|had|been|be|or|and|ever|currently|current|presently|previously|formerly|recently|now|already|directly|either|before|in|the|past|at|any|time|point|last|within|\d+|months?|years?|employed|worked|working|by|with|for))*[\s,()/]*$/i;
 
 const SUFFIX = /\b(inc|llc|ltd|limited|corp|corporation|co|company|group|plc|gmbh|llp|lp|the|and|&)\b/g;
 function sameEmployer(company: string, named: string): boolean {

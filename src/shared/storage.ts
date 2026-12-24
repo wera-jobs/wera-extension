@@ -79,6 +79,13 @@ export async function rememberTabJob(tabId: number, origin: string, jobId: numbe
   await session().set({ [TAB_JOBS]: map });
 }
 
+/** The tab moved on to a job Wera does not know. */
+export async function forgetTabJob(tabId: number): Promise<void> {
+  const got = await session().get(TAB_JOBS);
+  const { [String(tabId)]: _gone, ...rest } = (got[TAB_JOBS] as Record<string, TabJobEntry> | undefined) ?? {};
+  await session().set({ [TAB_JOBS]: rest });
+}
+
 export async function tabJob(tabId: number, origin: string): Promise<number | null> {
   const got = await session().get(TAB_JOBS);
   const hit = (got[TAB_JOBS] as Record<string, TabJobEntry> | undefined)?.[tabId];

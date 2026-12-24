@@ -89,6 +89,30 @@ describe('job requests in the background', () => {
     expect(await handleJobRequest({ type: 'wera:job-resolve', url: 'https://jobs.example/acme/2/apply', title: '' }, 5, 'https://jobs.example/acme/2/apply')).toMatchObject({ id: 9 });
   });
 
+  it('never takes a second posting on the same site for the first one (#440)', async () => {
+    const { calls } = setup();
+    const known = 'https://boards.greenhouse.io/acme/jobs/1';
+    const other = 'https://boards.greenhouse.io/acme/jobs/2';
+    const jobA = { ...base, url: known, title: 'Backend Engineer' };
+    const real = fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/lookup?')) return new Response(JSON.stringify({ job: url.includes(encodeURIComponent(known)) ? jobA : null }), { status: 200 });
+      if (/\/api\/jobs\/9$/.test(url)) return new Response(JSON.stringify(jobA), { status: 200 });
+      return real(url, init);
+    }));
+    const resolve = (url: string, title: string, posting = true) => handleJobRequest({ type: 'wera:job-resolve', url, title, posting }, TAB, url);
+    expect(await resolve(known, 'Backend Engineer')).toMatchObject({ id: 9 });
+    // A form step's heading is no other posting.
+    expect(await resolve('https://boards.greenhouse.io/acme/apply', 'Work history', false)).toMatchObject({ id: 9 });
+    expect(await resolve('https://boards.greenhouse.io/acme/roles/designer', 'Product Designer')).toBeNull();
+    expect(await resolve(known, 'Backend Engineer')).toMatchObject({ id: 9 });
+    expect(await resolve(other, 'Backend Engineer')).toBeNull();
+    // Its confirmation adds or asks about the second job; the first stays as it was.
+    await handleJobRequest({ type: 'wera:job-seen', kind: 'form', draft: null }, TAB, other);
+    expect(await handleJobRequest({ type: 'wera:job-submitted', url: 'https://boards.greenhouse.io/acme/thanks' }, TAB, other)).toMatchObject({ state: 'unknown' });
+    expect(calls.some((c) => c.startsWith('PUT'))).toBe(false);
+  });
+
   it('marks the job applied when the site confirms an application it showed the form for', async () => {
     const { calls, toTab } = setup();
     await handleJobRequest({ type: 'wera:job-seen', kind: 'form', draft: null }, TAB, `${URL1}/apply`);

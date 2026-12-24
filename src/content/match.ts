@@ -61,8 +61,9 @@ const MEANINGS: Partial<Record<FieldPurpose, [RegExp, RegExp][]>> = {
   security_clearance: [
     [/^(none|no|n\/a)$|no clearance/, /^(none|no|no clearance|not applicable)\b/],
     [/ts\s*\/?\s*sci|top secret.*sci/, /ts\s*\/?\s*sci|top secret.*sci/],
-    [/top secret/, /top secret|^yes\b/],
-    [/\bsecret\b/, /\bsecret\b|^yes\b/],
+    // Never a higher clearance than the person's (#443).
+    [/top secret/, /^(?!.*\bsci\b).*top secret|^yes\b/],
+    [/\bsecret\b/, /^(?!.*top[ -]secret).*\bsecret\b|^yes\b/],
   ],
 };
 
@@ -123,8 +124,9 @@ const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'ju
 function monthOf(s: string): number {
   const t = s.trim().toLowerCase();
   if (/^(0?[1-9]|1[0-2])$/.test(t)) return Number(t);
-  const i = MONTH_NAMES.findIndex((m) => t.length >= 3 && (m === t || m.startsWith(t.slice(0, 3)) && /^[a-z]+\.?$/.test(t)));
-  return i + 1;
+  // The whole name or its usual short form: "Junior" is not June, "Marketing" not March (#443).
+  const w = t.replace(/\.$/, '');
+  return MONTH_NAMES.findIndex((m) => m === w || m.slice(0, 3) === w || (m === 'september' && w === 'sept')) + 1;
 }
 
 const WORD_NUMS: Record<string, string> = {
@@ -473,8 +475,10 @@ export function veteranOption(options: Option[], status: string): Option | null 
 export function matchOption(options: Option[], value: string, purpose: FieldPurpose | null, expanded = false): Option | null {
   const alts = alternatives(value);
   if (alts.length > 1) {
-    for (const alt of alts) {
-      const hit = matchOption(options, alt, purpose);
+    for (const [i, alt] of alts.entries()) {
+      // The city alone, tried after "Arlington, TX", fits a list of cities, never another state's Arlington (#443).
+      const bare = !alt.includes(',') && alts.slice(0, i).some((a) => a.includes(',') && norm(a.split(',')[0]!) === norm(alt));
+      const hit = matchOption(bare ? options.filter((o) => !o.label.includes(',')) : options, alt, purpose);
       if (hit) return hit;
     }
     return null;
@@ -560,9 +564,13 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
   if (purpose === 'location' || purpose === 'city') {
     const place = samePlace(real, value);
     if (place) return place;
+    // "Arlington, TX" is never "Arlington, VA", nor "York, PA" "Yorktown" (#443).
+    if (value.includes(',')) return null;
   }
   const meant = meaningOption(real, value, purpose);
   if (meant) return meant;
+  // The wording rules below take "Active Top Secret" for "Secret".
+  if (purpose === 'security_clearance' && /\bsecret\b|\bsci\b/i.test(value)) return null;
   if (purpose === 'major' || purpose === 'edu_major') {
     const directMajor = sameName(real, value, 0);
     if (directMajor) return directMajor;
