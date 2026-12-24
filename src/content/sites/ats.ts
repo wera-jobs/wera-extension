@@ -223,21 +223,40 @@ export const bamboohr: Site = {
 export const paylocity: Site = {
   name: 'Paylocity',
   matches: (doc) => /^recruiting\.paylocity\.com$/i.test(doc.location?.hostname ?? ''),
+  // Every part of an address carries "address" in its id ("public-site-address-city"), so the parts come first.
   purpose: matchRules([
+    [/workhistory\.companyname/, 'exp_company'],
+    [/workhistory\.position/, 'exp_title'],
+    [/workhistory\.responsibilities/, 'exp_description'],
+    [/workhistory-startdate/, 'exp_start'],
+    [/workhistory-enddate/, 'exp_end'],
+    [/educationhistory\.name/, 'edu_school'],
+    [/educationhistory\.areaofstudy/, 'edu_major'],
+    [/educationhistory\.degree/, 'edu_degree'],
+    [/workhistory\.currentlyworkinghere/, 'exp_current'],
+    [/educationhistory\.gpa/, 'edu_gpa'],
+    [/educationhistory-graduationdate/, 'edu_end'],
+    [/educationhistory\.(city|state|country|type|didyougraduate)/, null],
     [/firstname|first_name/, 'first_name'],
     [/middlename|middle_name/, 'middle_name'],
     [/lastname|last_name/, 'last_name'],
     [/\bemail\b/, 'email'],
     [/cellphone|homephone|phone/, 'phone'],
-    [/address2/, 'address_line2'],
-    [/address1|\baddress\b/, 'address'],
+    [/address-?2|address-address-2/, 'address_line2'],
     [/\bcity\b/, 'city'],
+    [/\bcounty\b/, null],
     [/\bstate\b/, 'state'],
     [/\bzip\b|postal/, 'postal_code'],
     [/\bcountry\b/, 'country'],
-    [/resume/, 'resume'],
+    [/address-?1|\baddress\b/, 'address'],
+    [/dateavailabletostart/, 'start_date'],
+    [/forceresume|btn-resume|\bresume\b/, 'resume'],
     [/coverletter/, 'cover_letter'],
   ]),
+  // A job's own address, site and phone are the employer's: not the applicant's, and not on a resume.
+  leave: (f) => /work-?history-address|workhistory\.(companyurl|companyphone|reasonforleaving|supervisor)/i.test(f.el.id),
+  blockAware: true,
+  readsResume: 3000,
   next: (doc) => firstVisible(doc, ['#btnNext', 'button.next-step', '[data-testid="next-step"]']),
   pace: 60,
 };
@@ -343,7 +362,11 @@ export const jazzhr: Site = {
 export const breezy: Site = {
   name: 'Breezy',
   matches: (doc) => /(^|\.)breezy\.hr$/i.test(doc.location?.hostname ?? ''),
-  purpose: matchRules([
+  // The boxes of its job and school blocks carry no name; the applicant's own do ("cSummary").
+  purpose: (f) => (f.section && !f.el.getAttribute('name') ? undefined : breezyNames(f)),
+};
+
+const breezyNames = matchRules([
     [/^name$|full_name/, 'full_name'],
     [/email_address|\bemail\b/, 'email'],
     [/phone_number|\bphone\b/, 'phone'],
@@ -352,8 +375,7 @@ export const breezy: Site = {
     [/cover_letter|summary/, 'cover_letter'],
     [/linkedin/, 'linkedin'],
     [/website|portfolio/, 'portfolio'],
-  ]),
-};
+]);
 
 export const EXTRA_SITES: Site[] = [
   icims,

@@ -218,8 +218,8 @@ function renderCard(doc: Document, anchor: HTMLElement, draft: JobDraft, res: Ba
     }));
   }
 
-  // Tailoring is written and checked in the panel: open it on this job with tailor intent.
-  actions.appendChild(button(doc, 'Tailor resume', () => void sendSafe({ type: 'wera:panel-ensure', open: true, action: 'tailor' })));
+  // Tailoring is written and checked in the panel: it saves the job if need be and starts there (#446).
+  actions.appendChild(button(doc, 'Tailor resume', () => void sendSafe({ type: 'wera:panel-ensure', open: true, tailor: true })));
   actions.appendChild(button(doc, 'Open Wera', () => void sendSafe({ type: 'wera:panel-ensure', open: true }), true));
   card.appendChild(skills);
 }

@@ -252,8 +252,10 @@ function useApplyStuck(tabId: number | null, pressed: number): boolean {
 }
 
 /** A posting: apply from here, save it (with its fit), or say how to apply. */
-export function Posting({ api, page, tabId, onUseForm, addRequest, onAddDone }: {
+export function Posting({ api, page, tabId, onUseForm, addRequest, onAddDone, tailorRequest = 0 }: {
   api: WeraApi; page: PanelPageState; tabId: number | null; onUseForm?: () => void; addRequest?: AddRequest; onAddDone?: () => void;
+  /** Goes up each time "Tailor resume" is pressed on the page (LinkedIn's card): saves the job when it is new, then tailors. */
+  tailorRequest?: number;
 }) {
   const [busy, setBusy] = useState<'' | 'save' | 'apply'>('');
   const [going, setGoing] = useState(false);
@@ -276,6 +278,14 @@ export function Posting({ api, page, tabId, onUseForm, addRequest, onAddDone }: 
     queuedApply.current = true;
     void queuedHere().then((q) => (q ? applyNow.current?.() : undefined)).catch(() => {});
   }, [tabId, canApply, page.loading]);
+  const saveNow = useRef<(() => Promise<void>) | null>(null);
+  const savedFor = useRef(0);
+  const saved = !!page.job;
+  useEffect(() => {
+    if (!tailorRequest || savedFor.current === tailorRequest || page.loading || saved) return;
+    savedFor.current = tailorRequest;
+    void saveNow.current?.();
+  }, [tailorRequest, page.loading, saved]);
   // Only the first read shows a placeholder: a re-read (the page moved on) keeps the buttons where they are.
   if (page.loading && !page.info) return <Skeleton className="h-11" />;
   /** The job as the page states it, or as the AI read it from the page. */
@@ -333,6 +343,8 @@ export function Posting({ api, page, tabId, onUseForm, addRequest, onAddDone }: 
   const apply = page.handle.canApply || !!page.info?.apply;
   // eslint-disable-next-line react-hooks/refs -- the latest Apply, for the queue's effect above
   applyNow.current = onApply;
+  // eslint-disable-next-line react-hooks/refs -- the latest Save, for the tailor request's effect above
+  saveNow.current = onSave;
   if (review) {
     const close = () => {
       setReview(null);
@@ -376,7 +388,7 @@ export function Posting({ api, page, tabId, onUseForm, addRequest, onAddDone }: 
           : "Wera doesn't see a job posting here. Add one by hand: its details, its link and the description."}
       </p>
       {error && <Notice tone="bad">{error}</Notice>}
-      {page.job && <TailorResume api={api} jobId={page.job.id} />}
+      {page.job && <TailorResume api={api} jobId={page.job.id} request={tailorRequest} />}
       <Traps traps={page.info?.traps ?? []} />
     </div>
   );
@@ -477,7 +489,9 @@ export interface AddRequest {
 }
 
 /** Tailor the resume to a saved job before applying, and see what it does to the fit. */
-function TailorResume({ api, jobId }: { api: WeraApi; jobId: number }) {
+function TailorResume({ api, jobId, request }: { api: WeraApi; jobId: number; request: number }) {
+  const card = useRef<HTMLDivElement>(null);
+  const [loaded, setLoaded] = useState(false);
   const [version, setVersion] = useState(0);
   // Several base resumes (ML, Backend...): the user picks the one to start from.
   const [bases, setBases] = useState<ResumeSummary[]>([]);
@@ -489,7 +503,11 @@ function TailorResume({ api, jobId }: { api: WeraApi; jobId: number }) {
       const b = list.filter((r) => r.job_id == null);
       setBases(b);
       setBase((b.find((r) => r.is_default) ?? b[0])?.id ?? null);
-    }, (e: unknown) => log.warn('tailor', 'listing your resumes failed', e));
+      setLoaded(true);
+    }, (e: unknown) => {
+      log.warn('tailor', 'listing your resumes failed', e);
+      setLoaded(true);
+    });
     return () => {
       live = false;
     };
@@ -509,8 +527,20 @@ function TailorResume({ api, jobId }: { api: WeraApi; jobId: number }) {
       setBusy(false);
     }
   };
+  // Asked from the page (#446): start, unless there are several resumes to pick from; either way bring it into view.
+  const asked = useRef(0);
+  const tailorNow = useRef(tailor);
+  useEffect(() => {
+    tailorNow.current = tailor;
+  });
+  useEffect(() => {
+    if (!request || asked.current === request || !loaded) return;
+    asked.current = request;
+    card.current?.scrollIntoView?.({ block: 'nearest' });
+    if (bases.length <= 1 && !score) void tailorNow.current();
+  }, [request, loaded, bases.length, score]);
   return (
-    <div className="flex items-center gap-2.5 rounded-card border border-border bg-surface px-3 py-2.5">
+    <div ref={card} className="flex items-center gap-2.5 rounded-card border border-border bg-surface px-3 py-2.5">
       <FileText className="size-4 shrink-0 text-muted" />
       <div className="min-w-0 flex-1">
         <p className="text-xs font-medium">{score ? 'Resume tailored for this job' : 'Tailor your resume'}</p>

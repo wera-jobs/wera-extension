@@ -64,14 +64,14 @@ describe('job requests in the background', () => {
     const { calls, session } = setup();
     expect(await handleJobRequest({ type: 'wera:job-seen', kind: 'form', draft: null }, TAB, URL1)).toBe(true);
     expect(calls).toEqual([]);
-    expect(session['wera.tabPages']).toMatchObject({ [TAB]: { formAt: expect.any(Number) } });
+    expect(session[`wera.tabPages.${TAB}`]).toMatchObject({ formAt: expect.any(Number) });
   });
 
   it('marks an active autofill flow as continuing when the user clicks the site Next button', async () => {
     const { session } = setup();
-    session['wera.flows'] = { [TAB]: { runId: 5, host: 'jobs.example', jobId: 9, pages: 1, continuing: false, at: Date.now() } };
+    session[`wera.flows.${TAB}`] = { runId: 5, host: 'jobs.example', jobId: 9, pages: 1, continuing: false, at: Date.now() };
     expect(await handleJobRequest({ type: 'wera:job-continuing' }, TAB, `${URL1}/apply`)).toBe(true);
-    expect((session['wera.flows'] as Record<number, { continuing: boolean; pages: number }>)[TAB]).toMatchObject({ continuing: true, pages: 2 });
+    expect(session[`wera.flows.${TAB}`]).toMatchObject({ continuing: true, pages: 2 });
   });
 
   it('knows an application by the posting that led to it, and remembers the job a panel saved', async () => {
@@ -87,6 +87,30 @@ describe('job requests in the background', () => {
     await handleJobRequest({ type: 'wera:job-remember', jobId: 9 }, 5, 'https://jobs.example/acme/2');
     lookups.mockImplementation((url) => Promise.resolve(new Response(JSON.stringify(url.includes('/api/jobs/9') ? base : { job: null }), { status: 200 })));
     expect(await handleJobRequest({ type: 'wera:job-resolve', url: 'https://jobs.example/acme/2/apply', title: '' }, 5, 'https://jobs.example/acme/2/apply')).toMatchObject({ id: 9 });
+  });
+
+  it('never takes a second posting on the same site for the first one (#440)', async () => {
+    const { calls } = setup();
+    const known = 'https://boards.greenhouse.io/acme/jobs/1';
+    const other = 'https://boards.greenhouse.io/acme/jobs/2';
+    const jobA = { ...base, url: known, title: 'Backend Engineer' };
+    const real = fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/lookup?')) return new Response(JSON.stringify({ job: url.includes(encodeURIComponent(known)) ? jobA : null }), { status: 200 });
+      if (/\/api\/jobs\/9$/.test(url)) return new Response(JSON.stringify(jobA), { status: 200 });
+      return real(url, init);
+    }));
+    const resolve = (url: string, title: string, posting = true) => handleJobRequest({ type: 'wera:job-resolve', url, title, posting }, TAB, url);
+    expect(await resolve(known, 'Backend Engineer')).toMatchObject({ id: 9 });
+    // A form step's heading is no other posting.
+    expect(await resolve('https://boards.greenhouse.io/acme/apply', 'Work history', false)).toMatchObject({ id: 9 });
+    expect(await resolve('https://boards.greenhouse.io/acme/roles/designer', 'Product Designer')).toBeNull();
+    expect(await resolve(known, 'Backend Engineer')).toMatchObject({ id: 9 });
+    expect(await resolve(other, 'Backend Engineer')).toBeNull();
+    // Its confirmation adds or asks about the second job; the first stays as it was.
+    await handleJobRequest({ type: 'wera:job-seen', kind: 'form', draft: null }, TAB, other);
+    expect(await handleJobRequest({ type: 'wera:job-submitted', url: 'https://boards.greenhouse.io/acme/thanks' }, TAB, other)).toMatchObject({ state: 'unknown' });
+    expect(calls.some((c) => c.startsWith('PUT'))).toBe(false);
   });
 
   it('marks the job applied when the site confirms an application it showed the form for', async () => {

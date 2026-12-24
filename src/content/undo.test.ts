@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { applyItems, planForm } from './plan';
+import { applyItems, currentValue, planForm } from './plan';
 import { resetUndo, revert, undoable } from './undo';
 
 beforeEach(() => resetUndo());
@@ -34,5 +34,27 @@ describe('Undo autofill (#271)', () => {
     expect(await revert(document, [b!])).toEqual([{ id: b, ok: true }]);
     expect([val('a'), val('b')]).toEqual(['Ada', '']);
     expect(undoable()).toEqual([a]);
+  });
+
+  it("leaves what the person changed after Wera, and what Wera never filled (#445)", async () => {
+    const [a, b, s] = form();
+    // Wera has no such choice for the dropdown: it stays empty, for the person.
+    const res = await applyItems(document, [{ id: a!, value: 'Ada' }, { id: b!, value: 'Dallas' }, { id: s!, value: 'Atlantis' }]);
+    expect(res[2]!.status).toBe('review');
+    (document.getElementById('b') as HTMLInputElement).value = 'Plano';
+    (document.getElementById('s') as HTMLSelectElement).selectedIndex = 1;
+    const back = await revert(document, undefined, currentValue);
+    expect(back).toEqual([{ id: a, ok: true }, { id: b, ok: false, changed: true }]);
+    expect([val('a'), val('b'), val('s')]).toEqual(['Typed by me', 'Plano', 'Canada']);
+  });
+
+  it("knows its own value in the page's shape, and puts one field back when asked for it", async () => {
+    const [a, b] = form();
+    await applyItems(document, [{ id: a!, value: '4695550101' }, { id: b!, value: 'Dallas' }]);
+    (document.getElementById('a') as HTMLInputElement).value = '(469) 555-0101';
+    (document.getElementById('b') as HTMLInputElement).value = 'Plano';
+    expect(await revert(document, [b!], currentValue)).toEqual([{ id: b, ok: true }]);
+    expect(await revert(document, undefined, currentValue)).toEqual([{ id: a, ok: true }]);
+    expect([val('a'), val('b')]).toEqual(['Typed by me', '']);
   });
 });

@@ -43,6 +43,23 @@ const MEANINGS: Partial<Record<FieldPurpose, [RegExp, RegExp][]>> = {
     [/^no\b|do not have|don.?t have/, /^no\b|do not have|don.?t have|not have a disab/],
     [/^yes\b|have a disab/, /^yes\b|i have a disab|have (or have )?had a disab/],
   ],
+  // "F-1 OPT" is "F-1 Student – OPT (Optional Practical Training)", never the CPT beside it.
+  visa_status: [
+    [/\bcpt\b|curricular practical/, /\bcpt\b|curricular practical/],
+    [/\bopt\b|optional practical/, /\bopt\b|optional practical/],
+    [/\bh-?1b\b/, /\bh-?1-?b\b/],
+    [/\bh-?4\b/, /\bh-?4\b/],
+    [/\btn\b/, /\btn\b/],
+    [/\bl-?1\b/, /\bl-?1\b/],
+    [/\bo-?1\b/, /\bo-?1\b/],
+    [/\bj-?1\b/, /\bj-?1\b/],
+    [/\bf-?1\b/, /^(?!.*\b(opt|cpt)\b).*\bf-?1\b/],
+    [/green card|permanent resident|\blpr\b/, /permanent resident|green card/],
+    // A citizen of here: not "a Canadian citizen eligible for a TN visa", nor anyone on a visa.
+    [/\bcitizen\b/, /^(?!.*\bnon[- ]?(us |u\.s\. )?citizen)(?!.*\b(visa|tn|e-?3|h-?1-?b)\b).*(^|\b(u\.? ?s\.?(a\.?)?|united states|american|an?|the|full|naturali[sz]ed|born|or) )citizen\b/],
+    [/refugee|asyl/, /refugee|asyl/],
+    [/\bead\b|employment authori[sz]ation/, /\bead\b|employment authori[sz]ation/],
+  ],
   phone_type: [
     [/mobile|cell|wireless/, /\b(mobile|cell(ular)?|wireless|personal)\b/],
     [/home|landline/, /\b(home|landline|residential)\b/],
@@ -61,14 +78,15 @@ const MEANINGS: Partial<Record<FieldPurpose, [RegExp, RegExp][]>> = {
   security_clearance: [
     [/^(none|no|n\/a)$|no clearance/, /^(none|no|no clearance|not applicable)\b/],
     [/ts\s*\/?\s*sci|top secret.*sci/, /ts\s*\/?\s*sci|top secret.*sci/],
-    [/top secret/, /top secret|^yes\b/],
-    [/\bsecret\b/, /\bsecret\b|^yes\b/],
+    // Never a higher clearance than the person's (#443).
+    [/top secret/, /^(?!.*\bsci\b).*top secret|^yes\b/],
+    [/\bsecret\b/, /^(?!.*top[ -]secret).*\bsecret\b|^yes\b/],
   ],
 };
 
 const LEVELS: [string, RegExp][] = [
   ['doctorate', /\b(ph\.? ?d|doctor|doctorate|doctoral|d\.?phil|ed\.?d|j\.?d|m\.?d|pharm\.?d|d\.?d\.?s)\b/],
-  ['master', /\b(master|masters|m\.? ?s\.?(?:c|e|w)?|m\.? ?a|mba|m\.?eng|meng|m\.?e(?=\.|\s|$)|msn|mph|mfa|m\.?p\.?a|m\.?p\.?p|m\.?arch|m\.?com|ll\.?m|post-?grad(?:uate)?|graduate(?: degree)?)\b/],
+  ['master', /\b(master(?!s?['’]?s? (?!of\b|in\b|degree|level|or\b|program|student|thesis|and\b|business|science|arts|education|engineering|public|social|fine|applied|professional)[a-z])|masters|m\.? ?s\.?(?:c|e|w)?|m\.? ?a|mba|m\.?eng|meng|m\.?e(?=\.|\s|$)|msn|mph|mfa|m\.?p\.?a|m\.?p\.?p|m\.?arch|m\.?com|ll\.?m|post-?grad(?:uate)?|graduate(?: degree)?)\b/],
   ['bachelor', /\b(bachelor|bachelors|b\.? ?s\.?(?:c|e)?|b\.? ?a|bba|b\.?eng|beng|b\.?e(?=\.|\s|$)|bsn|b\.?tech|b\.?arch|b\.?com|ll\.?b|undergraduate|4.year)\b/],
   ['associate', /\b(associate|associates|a\.a\.s\.?|aas|a\.s\.?|a\.a\.?|adn|2.year)\b/],
   ['high_school', /high school|secondary|ged|diploma/],
@@ -123,8 +141,9 @@ const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'ju
 function monthOf(s: string): number {
   const t = s.trim().toLowerCase();
   if (/^(0?[1-9]|1[0-2])$/.test(t)) return Number(t);
-  const i = MONTH_NAMES.findIndex((m) => t.length >= 3 && (m === t || m.startsWith(t.slice(0, 3)) && /^[a-z]+\.?$/.test(t)));
-  return i + 1;
+  // The whole name or its usual short form: "Junior" is not June, "Marketing" not March (#443).
+  const w = t.replace(/\.$/, '');
+  return MONTH_NAMES.findIndex((m) => m === w || m.slice(0, 3) === w || (m === 'september' && w === 'sept')) + 1;
 }
 
 const WORD_NUMS: Record<string, string> = {
@@ -428,7 +447,7 @@ const NO_OPTION = /^(no|nein|non|nee)\b/;
 
 /** A dropdown's prompt ("Select...", "Choose one", "-- Please select --"), not an answer ("Choose not to disclose" is one). */
 export function isPlaceholderOption(label: string): boolean {
-  return /^(-{2,}.*|(please )?(select|choose|pick)( one| an? (option|answer|item)| your answer| from the list)?\s*(\.{3}|…|:)?\s*(-{2,})?|bitte w[aä]hlen|ausw[aä]hlen|veuillez s[eé]lectionner|s[eé]lectionner|seleccionar|seleccione|selecteer|kies|month|year|day)$/i.test(label.trim());
+  return /^(-{2,}.*|-\s*none\s*-|(please )?(select|choose|pick)( one| an? (option|answer|item)| your answer| from the list)?\s*(\.{3}|…|:)?\s*(-{2,})?|bitte w[aä]hlen|ausw[aä]hlen|veuillez s[eé]lectionner|s[eé]lectionner|seleccionar|seleccione|selecteer|kies|month|year|day)$/i.test(label.trim());
 }
 
 // Veteran status in three states (see shared/selfId.ts). An option that says the person is a
@@ -469,12 +488,18 @@ export function veteranOption(options: Option[], status: string): Option | null 
   return null;
 }
 
+const RIGHTS = new Set<FieldPurpose>(['authorized_to_work', 'needs_sponsorship']);
+
 /** Picks the option that means value (or its first alternative that fits), or null. */
 export function matchOption(options: Option[], value: string, purpose: FieldPurpose | null, expanded = false): Option | null {
   const alts = alternatives(value);
   if (alts.length > 1) {
-    for (const alt of alts) {
-      const hit = matchOption(options, alt, purpose);
+    for (const [i, alt] of alts.entries()) {
+      // The city alone, tried after "Arlington, TX", fits a list of cities, never another state's Arlington (#443).
+      const bare = !alt.includes(',') && alts.slice(0, i).some((a) => a.includes(',') && norm(a.split(',')[0]!) === norm(alt));
+      // Asked whether they may work here, with a list of visas and statuses to pick from: theirs, tried after a plain yes or no.
+      const about = purpose && RIGHTS.has(purpose) && !/^(yes|no)$/i.test(alt) ? 'visa_status' : purpose;
+      const hit = matchOption(bare ? options.filter((o) => !o.label.includes(',')) : options, alt, about);
       if (hit) return hit;
     }
     return null;
@@ -516,7 +541,8 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
     // Several ways of saying yes and one of saying no ("I currently work at Acme", "I previously
     // worked at Acme", "I have never worked at Acme"): a no is that one. A yes still needs the person.
     if (v === 'no') {
-      const negs = answers.filter((o) => NEGATED.test(norm(o.label)));
+      // Needing no sponsor is not "I am not authorized to work".
+      const negs = answers.filter((o) => NEGATED.test(norm(o.label)) && !(purpose === 'needs_sponsorship' && /\bnot (currently |legally |yet )?(authori[sz]ed|eligible)/.test(norm(o.label))));
       if (negs.length === 1 && answers.length > 2) return negs[0]!;
     }
     return null;
@@ -560,9 +586,13 @@ export function matchOption(options: Option[], value: string, purpose: FieldPurp
   if (purpose === 'location' || purpose === 'city') {
     const place = samePlace(real, value);
     if (place) return place;
+    // "Arlington, TX" is never "Arlington, VA", nor "York, PA" "Yorktown" (#443).
+    if (value.includes(',')) return null;
   }
   const meant = meaningOption(real, value, purpose);
   if (meant) return meant;
+  // The wording rules below take "Active Top Secret" for "Secret".
+  if (purpose === 'security_clearance' && /\bsecret\b|\bsci\b/i.test(value)) return null;
   if (purpose === 'major' || purpose === 'edu_major') {
     const directMajor = sameName(real, value, 0);
     if (directMajor) return directMajor;
@@ -633,6 +663,8 @@ function howHeardOption(real: Option[], value: string): Option | null {
   // Exact match always wins first.
   const exact = real.find((o) => norm(o.label) === v || norm(o.value) === v);
   if (exact) return exact;
+  // "A recruiter contacted me (LinkedIn message)" is a recruiter's doing, not where the person looked.
+  if (!/recruit|contact/i.test(value)) real = real.filter((o) => !/recruiter|contacted (me|you)|reached out/i.test(o.label));
   const fam = HOW_HEARD_FAMILIES.find((f) => f.match.test(value) && (!f.exclude || !f.exclude.test(value)));
   if (fam) {
     const candidates = real.filter((o) => fam.match.test(o.label) && (!fam.exclude || !fam.exclude.test(o.label)));

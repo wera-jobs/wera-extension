@@ -17,7 +17,7 @@ export interface FrameOps {
   'press-apply': { args: []; result: { ok: boolean } };
   highlight: { args: [id: string]; result: void };
   /** Undo autofill (#271): put fields back as they were before Wera filled them; all of them without ids. */
-  revert: { args: [ids?: string[]]; result: { id: string; ok: boolean; note?: string }[] };
+  revert: { args: [ids?: string[]]; result: { id: string; ok: boolean; changed?: boolean; note?: string }[] };
   /** Ends the fill under way in every frame (the user pressed Stop). */
   stop: { args: []; result: void };
   options: { args: [ids: string[]]; result: Record<string, string[]> };
@@ -36,7 +36,7 @@ export type PanelRequest =
   | { type: 'wera:sign-in'; server: string; email: string; password: string }
   | { type: 'wera:sign-out'; keepPasswords?: boolean }
   /** The page script found a job page (or a form in a frame): show the panel. */
-  | { type: 'wera:panel-ensure'; open?: boolean; fill?: boolean }
+  | { type: 'wera:panel-ensure'; open?: boolean; fill?: boolean; tailor?: boolean }
   /** The application went through and the user wants the tab gone (see panel/AppliedAlert.tsx). */
   | { type: 'wera:tab-close' }
   /** The user takes up the next match from the application they just sent: it opens in this tab. */

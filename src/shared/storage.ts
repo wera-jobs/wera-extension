@@ -1,5 +1,6 @@
 import { keyStore } from './keyStore';
 import { session } from './session';
+import { readTab, writeTab } from './tabStore';
 import type { JobDraft } from './types';
 import type { WeraUser } from './api';
 
@@ -73,22 +74,22 @@ interface TabJobEntry {
  * cleared when the browser closes.
  */
 export async function rememberTabJob(tabId: number, origin: string, jobId: number): Promise<void> {
-  const got = await session().get(TAB_JOBS);
-  const map = (got[TAB_JOBS] as Record<string, TabJobEntry> | undefined) ?? {};
-  map[tabId] = { origin, jobId, at: Date.now() };
-  await session().set({ [TAB_JOBS]: map });
+  await writeTab(TAB_JOBS, tabId, { origin, jobId, at: Date.now() } satisfies TabJobEntry);
+}
+
+/** The tab moved on to a job Wera does not know. */
+export async function forgetTabJob(tabId: number): Promise<void> {
+  await writeTab(TAB_JOBS, tabId, null);
 }
 
 export async function tabJob(tabId: number, origin: string): Promise<number | null> {
-  const got = await session().get(TAB_JOBS);
-  const hit = (got[TAB_JOBS] as Record<string, TabJobEntry> | undefined)?.[tabId];
+  const hit = await readTab<TabJobEntry>(TAB_JOBS, tabId);
   return hit && hit.origin === origin ? hit.jobId : null;
 }
 
 /** A recently remembered job on this tab across origins (e.g. careers page redirecting to Workday/Greenhouse). */
 export async function recentTabJob(tabId: number, maxAgeMs = TAB_JOB_TTL): Promise<number | null> {
-  const got = await session().get(TAB_JOBS);
-  const hit = (got[TAB_JOBS] as Record<string, TabJobEntry> | undefined)?.[tabId];
+  const hit = await readTab<TabJobEntry>(TAB_JOBS, tabId);
   if (!hit) return null;
   if (hit.at != null && Date.now() - hit.at > maxAgeMs) return null;
   return hit.jobId;
@@ -96,12 +97,9 @@ export async function recentTabJob(tabId: number, maxAgeMs = TAB_JOB_TTL): Promi
 
 /** Copies a tab's recent job to a new tab opened from it (e.g. clicking Apply that opens an ATS in a new tab). */
 export async function passTabJob(fromTabId: number, toTabId: number): Promise<void> {
-  const got = await session().get(TAB_JOBS);
-  const map = (got[TAB_JOBS] as Record<string, TabJobEntry> | undefined) ?? {};
-  const hit = map[fromTabId];
+  const hit = await readTab<TabJobEntry>(TAB_JOBS, fromTabId);
   if (!hit || (hit.at != null && Date.now() - hit.at > TAB_JOB_TTL)) return;
-  map[toTabId] = { ...hit, at: Date.now() };
-  await session().set({ [TAB_JOBS]: map });
+  await writeTab(TAB_JOBS, toTabId, { ...hit, at: Date.now() });
 }
 
 /** "http://192.168.4.68:3000/" -> "http://192.168.4.68:3000"; null when not http(s). */
@@ -135,35 +133,21 @@ export interface TabPage {
   at: number;
 }
 
-export async function tabPages(): Promise<Record<string, TabPage>> {
-  const got = await session().get(TAB_PAGES);
-  return (got[TAB_PAGES] as Record<string, TabPage> | undefined) ?? {};
+export async function tabPage(tabId: number): Promise<TabPage | undefined> {
+  return readTab<TabPage>(TAB_PAGES, tabId);
 }
 
-export async function notePage(tabId: number, patch: Partial<TabPage>): Promise<TabPage> {
-  const map = await tabPages();
-  const next = { ...map[tabId], ...patch, at: Date.now() };
-  map[tabId] = next;
-  for (const [k, v] of Object.entries(map)) if (Date.now() - v.at > 12 * 3600_000) delete map[k];
-  await session().set({ [TAB_PAGES]: map });
+// One tab's frames can report at once: their notes go in one at a time, so none is lost.
+let noting: Promise<unknown> = Promise.resolve();
+
+export function notePage(tabId: number, patch: Partial<TabPage>): Promise<TabPage> {
+  const next = noting.then(async () => {
+    const page = { ...(await tabPage(tabId)), ...patch, at: Date.now() };
+    await writeTab(TAB_PAGES, tabId, page);
+    return page;
+  });
+  noting = next.catch(() => {});
   return next;
-}
-
-/** Per-tab maps in session storage, pruned when their tab closes. */
-const PER_TAB = [TAB_JOBS, TAB_PAGES, 'wera.flows', 'wera.applying', 'wera.tabOpen'];
-
-/** Forgets a closed tab in every per-tab map. */
-export async function forgetTab(tabId: number): Promise<void> {
-  const got = await session().get(PER_TAB);
-  const next: Record<string, unknown> = {};
-  for (const key of PER_TAB) {
-    const map = got[key] as Record<string, unknown> | undefined;
-    if (map && String(tabId) in map) {
-      const { [String(tabId)]: _gone, ...rest } = map;
-      next[key] = rest;
-    }
-  }
-  if (Object.keys(next).length) await session().set(next);
 }
 
 const PENDING_SERVER = 'wera.pendingServer';

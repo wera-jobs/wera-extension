@@ -145,7 +145,7 @@ export function pressApply(tabId: number): Promise<{ ok: boolean }> {
 }
 
 /** Undo autofill (#271): each frame puts its fields back; ids carry their frame. */
-export async function revert(tabId: number, ids?: string[]): Promise<{ id: string; ok: boolean; note?: string }[]> {
+export async function revert(tabId: number, ids?: string[]): Promise<{ id: string; ok: boolean; changed?: boolean; note?: string }[]> {
   const byFrame = new Map<number, string[] | undefined>();
   if (ids) {
     for (const id of ids) {
@@ -156,7 +156,7 @@ export async function revert(tabId: number, ids?: string[]): Promise<{ id: strin
     for (const frameId of await reach(tabId)) byFrame.set(frameId, undefined);
   }
   const chunks = await Promise.all([...byFrame].map(async ([frameId, local]) => {
-    const got = await sendTo<{ id: string; ok: boolean; note?: string }[]>(tabId, frameId, { type: 'wera:revert', ...(local ? { ids: local } : {}) }).catch(() => []);
+    const got = await sendTo<{ id: string; ok: boolean; changed?: boolean; note?: string }[]>(tabId, frameId, { type: 'wera:revert', ...(local ? { ids: local } : {}) }).catch(() => []);
     return (got ?? []).map((r) => ({ ...r, id: frameField(frameId, r.id) }));
   }));
   return chunks.flat();

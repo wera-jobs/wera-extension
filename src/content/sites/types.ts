@@ -15,6 +15,8 @@ export interface Site {
   matches(doc: Document): boolean;
   /** What a field is for, from the site's own names; undefined leaves it to the general rules (null: not Wera's to fill). */
   purpose?(f: Field): FieldPurpose | null | undefined;
+  /** A field nothing Wera knows answers, whatever its label says (the address of a past employer): the person's, and never the AI's. */
+  leave?(f: Field): boolean;
   /** The button that moves the application on (never Submit), when the general search would miss it. */
   next?(doc: Document): HTMLElement | null;
   /** Where the user is in a multi-step application. */

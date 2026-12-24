@@ -5,7 +5,7 @@
 import { gateOf } from './gate';
 import { startHasPassed } from '../shared/dates';
 import type { Applicant, FieldGroup, FieldPlan, FieldPurpose, FieldSnapshot, FillItem, FillResult, KnownAnswer, PagePlan, Profile, ValueSource } from '../shared/types';
-import { DIAL_CODE_ONLY, hasCodePicker, parsePhone } from './phone';
+import { DIAL_CODE_ONLY, hasCodePicker, parsePhone, pickedCode } from './phone';
 import { derivedAnswer } from './derived';
 import { datePart, ENTRY_PURPOSES, entryValue, findAdder, placeEntries, type Placed, type Section } from './entries';
 import { bestAnswer } from '../shared/answers';
@@ -13,13 +13,13 @@ import { log } from '../shared/log';
 import { asksOwnWords, trapMeaning, uniqueTraps, type Trap } from '../shared/traps';
 import { LETTER, RESUME } from '../shared/markers';
 import { SELF_ID } from '../shared/selfId';
-import { classify } from './classify';
-import { rememberBefore } from './undo';
+import { asksFullAddress, classify } from './classify';
+import { forgetBefore, rememberAfter, rememberBefore } from './undo';
 import { ariaChecked, byId, collectFields, isPressed, isRichText, isWorkdayPrompt, listboxValue, type Field } from './fields';
 import { attachFile, base64ToFile, comboboxChoice, enterValue, mark, setNativeValue, uploadedFileName, verifyFileUpload, wait } from './fill';
 import { isPlaceholderOption, matchOption } from './match';
 import { countryAnswer, countryIn, jobCountry, norm, sameCountry, stateName } from './places';
-import { choicesOf, firstChoice, OR, valueFor } from './values';
+import { choicesOf, firstChoice, OR, parseDate, valueFor } from './values';
 import { findNext, invalidCount } from './next';
 import { siteFor } from './sites';
 import { siteFiller } from './sites/fill';
@@ -37,6 +37,9 @@ export function currentValue(f: Field): string {
       return isRichText(f.el) ? (f.el.textContent ?? '').trim() : (f.el as HTMLInputElement).value.trim();
     case 'select': {
       const sel = f.el as HTMLSelectElement;
+      // Its prompt, even when it carries a value of its own (JazzHR's "-- No answer --").
+      const first = sel.selectedIndex === 0 ? (sel.options[0]?.textContent ?? '').trim() : '';
+      if (first && (isPlaceholderOption(first) || /^no answer$/i.test(first))) return '';
       return sel.selectedIndex > 0 || (sel.selectedIndex === 0 && sel.value) ? (sel.options[sel.selectedIndex]?.textContent ?? '').trim() : '';
     }
     case 'radio':
@@ -121,6 +124,9 @@ function derived(purpose: FieldPurpose, f: Field, a: Applicant | Profile, compan
       if (!a.citizenship || !sameCountry(there, a.citizenship)) return '';
       return purpose === 'needs_sponsorship' ? 'no' : 'yes';
     }
+    case 'visa_status':
+      // A visa is one country's: it says nothing of the right to work in another.
+      return abroad(f, a, jobLocation) ? '' : valueFor(purpose, a, { company });
     case 'willing_to_relocate': {
       // If the question asks about relocating to a foreign country, never blindly answer "yes".
       if (abroad(f, a, jobLocation)) return '';
@@ -151,6 +157,22 @@ function derived(purpose: FieldPurpose, f: Field, a: Applicant | Profile, compan
       const mine = (a as Profile).experience?.some((x) => norm(x.company) !== '' && label.includes(` ${norm(x.company)} `));
       return mine ? 'yes' : valueFor(purpose, a, { company });
     }
+    case 'preferred_name': {
+      const name = valueFor(purpose, a, { company });
+      return name && a.last_name && /first (name )?and last|\bfull\b/i.test(f.label) && !name.includes(a.last_name) ? `${name} ${a.last_name}` : name;
+    }
+    case 'location': {
+      const place = valueFor(purpose, a, { company });
+      const first = firstChoice(place);
+      return first && a.country && (f.kind === 'text' || f.kind === 'textarea') && /\bcountry\b/i.test(f.label) && !first.includes(a.country) ? `${first}, ${a.country}` : place;
+    }
+    case 'degree': {
+      // The highest one completed is not the one they are still studying for.
+      const schools = (a as Profile).education ?? [];
+      const end = parseDate(schools[0]?.end ?? '');
+      if (/\bcompleted\b/i.test(f.label) && end && end > new Date()) return schools.find((s) => { const e = parseDate(s.end ?? ''); return !!e && e <= new Date(); })?.degree ?? '';
+      return valueFor(purpose, a, { company });
+    }
     default:
       return valueFor(purpose, a, { company });
   }
@@ -178,7 +200,7 @@ const NOT_IN_PROFILE = 'not in your Wera profile yet: pick it on the form, and W
 /** Derived answers that, when Wera can't work them out, the AI may answer. */
 const DERIVED = new Set<FieldPurpose>(['in_country', 'citizen_of', 'previously_employed']);
 /** Answers about the right to work: the details hold them for where the user lives. */
-const WORK_RIGHTS = new Set<FieldPurpose>(['authorized_to_work', 'needs_sponsorship', 'authorized_no_sponsorship']);
+const WORK_RIGHTS = new Set<FieldPurpose>(['authorized_to_work', 'needs_sponsorship', 'authorized_no_sponsorship', 'visa_status']);
 
 /** Whether an upload takes the PDFs Wera has ("accept" may list only Word files). */
 function takesPdf(f: Field): boolean {
@@ -209,6 +231,23 @@ export function planField(f: Field, a: Applicant | Profile, opts: PlanOptions = 
     plan.ownWords = true;
     plan.note = 'the form asks for your own words: write it yourself, or use the Wera button in the box';
   }
+  // Notes on a school that nobody has to write (Breezy's "Summary") are not a question for the AI.
+  if (f.section === 'education' && f.kind === 'textarea' && !f.required) plan.leave = true;
+  if (siteFor(f.el.ownerDocument)?.leave?.(f)) {
+    plan.purpose = null;
+    plan.group = 'other';
+    plan.leave = true;
+    plan.note = 'about that employer: fill it yourself';
+    return plan;
+  }
+  // A slider always shows a number: where it starts is nobody's answer.
+  if (f.inputType === 'range') {
+    const el = f.el as HTMLInputElement;
+    if (el.value === el.defaultValue || el.value === el.min) plan.current = '';
+    const [min, max, step] = [Number(el.min || 0), Number(el.max || 100), Number(el.step) || 1];
+    const count = Math.floor((max - min) / step) + 1;
+    if (count >= 2 && count <= 11) plan.options = Array.from({ length: count }, (_, i) => String(min + i * step));
+  }
   const max = (f.el as HTMLTextAreaElement).maxLength;
   if (max > 0 && (f.kind === 'text' || f.kind === 'textarea')) plan.maxLength = max;
   const propose = (value: string, source: ValueSource, note?: string) => {
@@ -219,6 +258,11 @@ export function planField(f: Field, a: Applicant | Profile, opts: PlanOptions = 
 
   if (purpose === 'consent') {
     plan.note = 'agree yourself after reading it';
+    return plan;
+  }
+  // "Please submit your cover letter and your resume as a single PDF": neither file alone will do.
+  if (f.kind === 'file' && /cover letter/i.test(f.label) && /resume|résumé|\bcv\b/i.test(f.label) && /\b(single|one|combined?|same)\b.{0,20}\b(pdf|file|document|attachment|upload)\b|\bcombine/i.test(f.label)) {
+    plan.note = 'wants your cover letter and resume in one file: attach that yourself';
     return plan;
   }
   if (purpose === 'resume') {
@@ -290,6 +334,11 @@ export function planField(f: Field, a: Applicant | Profile, opts: PlanOptions = 
     if (purpose === 'languages' && raw && (CHOICE.has(f.kind) || f.kind === 'combobox' || f.kind === 'listbox') && f.kind !== 'checkboxes') {
       raw = raw.split(/\s*[|,;]\s*/).filter(Boolean).join(OR);
     }
+    // A list of statuses ("I am a U.S. citizen", "I hold OPT") under a question about work rights: the person's own is tried after yes or no.
+    const status = (a.visa_status ?? '').trim();
+    if ((purpose === 'authorized_to_work' || purpose === 'needs_sponsorship') && /^(yes|no)$/.test(raw) && status && (CHOICE.has(f.kind) || f.kind === 'combobox' || f.kind === 'listbox') && !abroad(f, a, opts.jobLocation)) {
+      raw = `${raw}${OR}${status}`;
+    }
     // Typed into a box, a yes/no answer reads as a person writes it.
     const v = (f.kind === 'text' || f.kind === 'textarea') && /^(yes|no)$/.test(raw) ? raw[0]!.toUpperCase() + raw.slice(1) : raw;
     if (v) {
@@ -355,7 +404,7 @@ function wholeAddress(fields: FieldPlan[], a: Applicant) {
   for (const f of fields) {
     if (f.purpose !== 'address' || f.source !== 'details' || !a.address) continue;
     if (f.kind === 'combobox') f.value = [fullAddress({ ...a, address_line2: '' }), [a.city, a.state].filter(Boolean).join(', ')].filter(Boolean).join(OR);
-    else if (!split && (f.kind === 'text' || f.kind === 'textarea')) f.value = fullAddress(a);
+    else if ((!split || asksFullAddress(f.label)) && (f.kind === 'text' || f.kind === 'textarea')) f.value = fullAddress(a);
   }
 }
 
@@ -376,7 +425,12 @@ function shapePhones(all: Field[], fields: FieldPlan[], a: Applicant) {
       // A box showing only its picker's dial code ("+31", Recruitee) takes the whole number, so
       // the picker follows the code typed (#418).
       if (DIAL_CODE_ONLY.test(f.current)) f.value = phone.international;
-      else if (split || (el && hasCodePicker(el))) f.value = phone.national;
+      else if (split) f.value = phone.national;
+      else if (el && hasCodePicker(el)) {
+        // Set to another country (Teamtailor starts on the company's): the whole number moves it to the right one.
+        const code = pickedCode(el);
+        f.value = code && code !== phone.calling ? phone.international : phone.national;
+      }
     }
   }
 }
@@ -457,12 +511,25 @@ export async function addEntries(root: ParentNode, section: Section, count: numb
   return added;
 }
 
+/**
+ * Workable writes the city it guesses from the visitor's network address into its address box
+ * ("Fort Worth, United States of America"): nobody's answer, so the person's own address replaces it.
+ */
+function sitesOwnGuess(fields: FieldPlan[], root: ParentNode) {
+  const doc = (root as Node).nodeType === 9 ? (root as Document) : (root as Node).ownerDocument;
+  if (!doc || siteFor(doc)?.name !== 'Workable') return;
+  for (const f of fields) {
+    if ((f.purpose === 'address' || f.purpose === 'location') && f.current && !/\d/.test(f.current) && f.value) f.current = '';
+  }
+}
+
 /** The whole page: its fields in order, its Next button, and fields the site flags. */
 export function planForm(root: ParentNode, a: Applicant | Profile, opts: PlanOptions = {}): PagePlan {
   const found: Trap[] = [];
   const all = collectFields(root, found);
   const placed = placeFields(all);
   const fields = all.map((f) => planField(f, a, opts, placed.get(f.id))).filter((p) => p.purpose !== null || p.label !== '' || p.required);
+  sitesOwnGuess(fields, root);
   wholeAddress(fields, a);
   shapePhones(all, fields, a);
   settledAnswers(fields, a, opts);
@@ -531,6 +598,27 @@ export function inFillQueue<T>(work: () => Promise<T>): Promise<T> {
   return next;
 }
 
+/** Whether the page shows an upload in progress. */
+const uploadUnderway = (root: ParentNode) => !!root.querySelector('[class*="upload" i] [role="progressbar"], [class*="upload" i][aria-busy="true"]');
+
+/** The field an item was for, after the page rebuilt it: by its label and kind, waited for while the form is being redrawn. */
+async function findAgain(root: ParentNode, item: FillItem, until: number): Promise<Field | null> {
+  if (!item.label) return null;
+  const end = Math.min(until, Date.now() + 3000);
+  for (;;) {
+    const all = collectFields(root);
+    let again = all.filter((x) => x.label.slice(0, 200) === item.label && (!item.kind || x.kind === item.kind));
+    // In a job or school block, the same block's box: the label alone would put one job's duties under another.
+    if (item.entry != null) {
+      const placed = placeFields(all);
+      again = again.filter((x) => placed.get(x.id)?.entry === item.entry);
+    }
+    if (again.length === 1) return again[0]!;
+    if (again.length > 1 || Date.now() >= end) return null;
+    await wait(200);
+  }
+}
+
 async function applyNow(root: ParentNode, items: FillItem[], opts: ApplyOptions, run: number): Promise<FillResult[]> {
   const fields = new Map(collectFields(root).map((f) => [f.id, f]));
   const doc = (root as Node).nodeType === 9 ? (root as Document) : (root as Node).ownerDocument;
@@ -539,6 +627,8 @@ async function applyNow(root: ParentNode, items: FillItem[], opts: ApplyOptions,
   const sitePace = (doc && siteFor(doc)?.pace) || 0;
   const user = doc ? watchUser(doc) : null;
   const out: FillResult[] = [];
+  // A form rebuilt after reading the resume (Rippling) takes a moment to come back.
+  let lostUntil = Infinity;
   try {
     for (const item of items) {
       // Stopped: what is left is reported as not filled, and nothing more is touched.
@@ -552,17 +642,24 @@ async function applyNow(root: ParentNode, items: FillItem[], opts: ApplyOptions,
       if (user) await user.quiet();
       // A field the page re-rendered since it was read has lost Wera's mark: find it by its label and kind.
       let f = fields.get(item.id) ?? null;
-      if ((!f || !f.el.isConnected) && item.label) {
-        const again = collectFields(root).filter((x) => x.label.slice(0, 200) === item.label && (!item.kind || x.kind === item.kind));
-        if (again.length === 1) f = again[0]!;
-      }
+      if (!f || !f.el.isConnected) f = (await findAgain(root, item, lostUntil)) ?? f;
+      // The page is not bringing its fields back: the rest are looked for once each, without waiting.
+      if ((!f || !f.el.isConnected) && item.label) lostUntil = Math.min(lostUntil, Date.now());
       const purpose = f ? classify(f) : null;
       const res: FillResult = { id: item.id, label: f?.label.slice(0, 160) ?? '', purpose, status: 'review', required: f?.required ?? false };
       // Undo (#271): the field as it was before Wera's first write to it.
-      if (f?.el.isConnected && !f.trap && !user?.inside(f.el)) rememberBefore(f, currentValue(f));
+      const before = f?.el.isConnected && !f.trap && !user?.inside(f.el) ? currentValue(f) : null;
+      const noted = f && before != null ? rememberBefore(f, before) : false;
       try {
         if (!f || !f.el.isConnected) {
-          res.note = 'this field is no longer on the page';
+          // A form with two buttons for one resume (Paylocity) drops both once either has it.
+          if (item.value === RESUME && out.some((r) => r.purpose === 'resume' && (r.status === 'filled' || r.status === 'already'))) {
+            res.status = 'already';
+            res.value = opts.resume?.name ?? 'resume';
+          }
+          // Its upload took the box off the page (Greenhouse shows a progress bar in its place).
+          else res.note = (item.value === RESUME || item.value === LETTER) && uploadUnderway(root)
+            ? 'still uploading: check that the file shows before you submit' : 'this field is no longer on the page';
         } else if (user?.inside(f.el)) {
           res.note = 'you were filling this one';
         } else if (f.trap) {
@@ -642,6 +739,12 @@ async function applyNow(root: ParentNode, items: FillItem[], opts: ApplyOptions,
         log.error('fill', `"${res.label}" failed`, e);
         res.status = 'review';
         res.note = `Wera hit a problem filling this one (${e instanceof Error ? e.message : String(e)}): fill it yourself`;
+      }
+      if (f && before != null) {
+        // A field Wera did not fill keeps nothing to undo, unless the try left something in it.
+        const now = currentValue(f);
+        if (res.status === 'filled' || now !== before) rememberAfter(f.id, now);
+        else if (noted) forgetBefore(f.id);
       }
       if (f && res.status === 'filled') mark(f.el, item.check ? 'review' : 'filled');
       else if (f && res.status === 'review') mark(f.el, 'review');

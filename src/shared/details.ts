@@ -2,6 +2,7 @@
 // asked that the user's application details lacked, as the user entered
 // it. Yes/no questions are kept as "yes" or "no". Nothing already in the
 // details is replaced, and self-identification is never learned (#303).
+import { countriesIn, jobCountry, sameCountry } from '../content/places';
 import { SELF_ID, selfIdValue } from './selfId';
 import type { Applicant, ApplicantKey, FieldPurpose } from './types';
 
@@ -77,22 +78,42 @@ export function normalizeDetailValue(purpose: FieldPurpose | null, applicant: Ap
   return { key: purpose, value: v };
 }
 
+/** Details that hold for one country: the person's own. */
+export const WORK_RIGHTS = new Set<FieldPurpose>(['authorized_to_work', 'needs_sponsorship']);
+
+/**
+ * Whether an answer about work rights is about the person's own country,
+ * so it can be kept as their detail: "authorized to work in Canada?" says
+ * nothing about the US (#442). Without a saved country, only the US counts.
+ */
+export function ownWorkRights(question: string, country: string, jobLocation = ''): boolean {
+  if (/\b(EU|EEA|European (Union|Economic Area)|Europe|Schengen)\b/i.test(question)) return false;
+  const named = countriesIn(question);
+  if (named.length > 1) return false;
+  // "The country this job is in" is the job's: known only from its place.
+  const there = named[0] || jobCountry(jobLocation);
+  if (!there) return !/\bcountr(y|ies)\b/i.test(question);
+  return sameCountry(there, country.trim() || 'United States');
+}
+
 /** A correction the person made to a detail Wera filled, when it differs from their saved details. */
-export function detailCorrection(applicant: Applicant, purpose: FieldPurpose | null, value: string): { key: ApplicantKey; from: string; to: string } | null {
+export function detailCorrection(applicant: Applicant, purpose: FieldPurpose | null, value: string, question = '', jobLocation = ''): { key: ApplicantKey; from: string; to: string } | null {
   const norm = normalizeDetailValue(purpose, applicant, value);
   if (!norm) return null;
+  if (WORK_RIGHTS.has(norm.key) && !ownWorkRights(question, applicant.country ?? '', jobLocation)) return null;
   const from = (applicant[norm.key] ?? '').trim();
   if (from.toLowerCase() === norm.value.toLowerCase()) return null;
   return { key: norm.key, from, to: norm.value };
 }
 
 /** The details worth saving from what a form held: only blanks, each as Wera stores it. */
-export function learnedDetails(applicant: Applicant, entries: { purpose: FieldPurpose | null; value: string }[]): Partial<Applicant> {
+export function learnedDetails(applicant: Applicant, entries: { purpose: FieldPurpose | null; value: string; question?: string }[], jobLocation = ''): Partial<Applicant> {
   const out: Partial<Record<ApplicantKey, string>> = {};
-  for (const { purpose, value } of entries.slice(0, 120)) {
+  for (const { purpose, value, question } of entries.slice(0, 120)) {
     // Self-identification is the person's to set, and some answer it
     // differently per employer: it is never copied from a form (#303).
     if (purpose && SELF_ID.has(purpose)) continue;
+    if (purpose && WORK_RIGHTS.has(purpose) && !ownWorkRights(question ?? '', applicant.country ?? '', jobLocation)) continue;
     const norm = normalizeDetailValue(purpose, applicant, value);
     if (!norm || (applicant[norm.key] ?? '').trim() || out[norm.key]) continue;
     out[norm.key] = norm.value;

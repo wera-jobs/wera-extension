@@ -14,11 +14,12 @@ import { findApply, hasPreFormGate, ownApplicationForm, pageDocument, pageKind }
 import { siteFor } from './sites';
 import { linkedInDetailPane, readLinkedInJob } from './sites/linkedin';
 import { readLeverJob } from './sites/lever';
+import { readWorkableJob } from './sites/workable';
 import { readBreezyJob } from './sites/ats';
 import { pressNext } from './next';
 import { accountPage, fillAccount } from './account';
 import { revert } from './undo';
-import { addEntries, applyItems, highlight, planForm, snapshot, stopFilling, inFillQueue } from './plan';
+import { addEntries, applyItems, highlight, planForm, snapshot, stopFilling, inFillQueue, currentValue } from './plan';
 import { mainText } from './text';
 import { bodyText, looksSubmitted, watchPage } from './watch';
 
@@ -43,7 +44,7 @@ function readPage(): PageInfo {
     title: liDraft ? `${liDraft.title} - ${liDraft.company}` : document.title,
     text,
     // Lever's /apply page has no job data; its heading and categories say what the job is (#411).
-    draft: liDraft ?? readJobPosting(shown, url) ?? readLeverJob(shown, url) ?? readBreezyJob(shown, url),
+    draft: liDraft ?? readJobPosting(shown, url) ?? readLeverJob(shown, url) ?? readBreezyJob(shown, url) ?? readWorkableJob(shown, url),
     traps: uniqueTraps([...traps, ...scrub(hidden.join('\n')).traps, ...postingTraps(shown)]),
     // This frame's own form or pre-form gate (account, consent, location): a careers page around an embedded one leaves it to that frame.
     hasForm: ownApplicationForm(shown) || hasPreFormGate(shown),
@@ -145,7 +146,7 @@ export function listen() {
         reply({ ok: highlight(pageDocument(document), msg.id) });
         return false;
       case 'wera:revert':
-        revert(pageDocument(document), msg.ids).then(reply, () => reply([]));
+        revert(pageDocument(document), msg.ids, currentValue).then(reply, () => reply([]));
         return true; // async reply
       case 'wera:account-probe':
         reply(accountPage(document));

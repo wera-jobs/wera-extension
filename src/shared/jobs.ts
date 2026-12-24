@@ -78,11 +78,12 @@ export type JobRequest =
   /** Which job the tab's application is for, and its posting: what drafted answers are written for. */
   | { type: 'wera:job-context' }
   /** The job the tab is on, as Wera has it (the panel's job card); null when not in Wera or signed out. */
-  | { type: 'wera:job-resolve'; url: string; title: string; referrer?: string; company?: string }
+  /** posting: the title is the page's own posting's, not a form step's heading. */
+  | { type: 'wera:job-resolve'; url: string; title: string; referrer?: string; company?: string; posting?: boolean }
   /** The panel saved or found the tab's job: remember it for the tab's next pages (the application after its posting). */
   | { type: 'wera:job-remember'; jobId: number }
   /** What the user left in a form when moving it on (Next, Submit): its details, and its answers to remember. */
-  | { type: 'wera:job-learn'; entries: { purpose: FieldPurpose; value: string }[]; answers?: LearnedAnswer[] }
+  | { type: 'wera:job-learn'; entries: { purpose: FieldPurpose; value: string; question?: string }[]; answers?: LearnedAnswer[] }
   /** Batch fit lookup for cards on a job-board search list. */
   | { type: 'wera:job-badges'; items: BadgeQuery[] }
   /** Save a card's job to Wera from the search list. */

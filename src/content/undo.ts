@@ -12,7 +12,7 @@ type Before =
   | { kind: 'file'; files: File[] }
   | { kind: 'choice'; value: string };
 
-interface Kept { label: string; before: Before; shown: string }
+interface Kept { label: string; before: Before; shown: string; /** What the field held once Wera had filled it. */ wera?: string }
 
 const kept = new Map<string, Kept>();
 
@@ -40,9 +40,22 @@ function capture(f: Field, shown: string): Kept {
   }
 }
 
-/** Notes a field's state before Wera writes to it, the first time only. */
-export function rememberBefore(f: Field, shown: string): void {
-  if (!kept.has(f.id)) kept.set(f.id, capture(f, shown));
+/** Notes a field's state before Wera writes to it, the first time only. True when this call noted it. */
+export function rememberBefore(f: Field, shown: string): boolean {
+  if (kept.has(f.id)) return false;
+  kept.set(f.id, capture(f, shown));
+  return true;
+}
+
+/** What the field holds after Wera filled it: Undo leaves a field alone once the person changed that (#445). */
+export function rememberAfter(id: string, shown: string): void {
+  const k = kept.get(id);
+  if (k) k.wera = shown;
+}
+
+/** Wera did not fill it after all, and the page still shows what it had: nothing to put back. */
+export function forgetBefore(id: string): void {
+  kept.delete(id);
 }
 
 /** Ids of the fields Undo can put back. */
@@ -50,10 +63,19 @@ export function undoable(): string[] {
   return [...kept.keys()];
 }
 
-export interface Reverted { id: string; ok: boolean; note?: string }
+/** changed: the person changed it after Wera, so it stays as they left it. */
+export interface Reverted { id: string; ok: boolean; changed?: boolean; note?: string }
+
+const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/** Whether a field still holds what Wera left in it: the page may have put a phone or a date in its own shape since. */
+function sameValue(now: string, wera: string): boolean {
+  const [a, b] = [plain(now), plain(wera)];
+  return a === b || (/^\d{7,}$/.test(a) && /^\d{7,}$/.test(b) && (a.endsWith(b) || b.endsWith(a)));
+}
 
 /** Puts fields back as they were before Wera filled them (all, or the given ids). */
-export async function revert(root: ParentNode, ids?: string[]): Promise<Reverted[]> {
+export async function revert(root: ParentNode, ids?: string[], currentValue?: (f: Field) => string): Promise<Reverted[]> {
   const fields = new Map(collectFields(root).map((f) => [f.id, f]));
   const out: Reverted[] = [];
   for (const id of ids ?? [...kept.keys()]) {
@@ -62,6 +84,12 @@ export async function revert(root: ParentNode, ids?: string[]): Promise<Reverted
     const f = fields.get(id) ?? collectFields(root).find((x) => x.label === k.label) ?? null;
     if (!f || !f.el.isConnected) {
       out.push({ id, ok: false, note: 'this field is no longer on the page' });
+      continue;
+    }
+    // Undoing everything never takes the person's own work; undoing one field is their choice.
+    if (!ids && currentValue && k.wera !== undefined && !sameValue(currentValue(f), k.wera)) {
+      kept.delete(id);
+      out.push({ id, ok: false, changed: true });
       continue;
     }
     try {
@@ -112,8 +140,13 @@ async function putBack(f: Field, b: Before): Promise<boolean> {
     case 'choice': {
       if (!b.value) {
         // A custom dropdown back to empty: its own clear control, when it has one.
-        const box = f.el.closest('[class*="control" i], [class*="select" i], [role="group"]') ?? f.el.parentElement;
-        const clear = box?.querySelector<HTMLElement>('[aria-label*="clear" i], [class*="clear-indicator" i], [class*="clearIndicator" i]');
+        // Looked for around the box, never past a neighbour's field (the box's own class says "select" too).
+        const CLEAR = '[aria-label*="clear" i], [class*="clear-indicator" i], [class*="clearIndicator" i]';
+        let clear: HTMLElement | null = null;
+        for (let n = f.el.parentElement, i = 0; n && i < 6 && !clear; i++, n = n.parentElement) {
+          if (n.querySelectorAll('input:not([type="hidden"]), select, textarea').length > 1) break;
+          clear = n.querySelector<HTMLElement>(CLEAR);
+        }
         if (!clear) return false;
         press(clear);
         return true;
