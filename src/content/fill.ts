@@ -7,7 +7,7 @@ import type { FieldPurpose, FillResult } from '../shared/types';
 import { ariaChecked, deepQueryAll, type Field, hostOf, isHidden, isPressed, isRichText, isWorkdayPrompt, listboxValue, type Option, parentOf, promptChoice, scopeOf, slottedText } from './fields';
 import { isPlaceholderOption, isProperName, matchOption, schoolFullName, searchText } from './match';
 import { norm } from './places';
-import { alternatives, choicesOf, firstChoice, formatFor } from './values';
+import { alternatives, choicesOf, firstChoice, formatFor, takesDate } from './values';
 import { DIAL_CODE_ONLY } from './phone';
 
 /** Types a search into a dropdown's box: input only, no change or blur (which would close and clear the list). */
@@ -66,6 +66,20 @@ export function press(el: HTMLElement) {
 
 function escape(el: HTMLElement) {
   el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+}
+
+/** A popup the form itself sits in: bunq's whole application is one, and Escape closes it, answers and all. */
+const POPUP = '[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog[open]';
+
+/** Closes a dropdown Wera opened, without closing the popup its form is in. */
+function closeList(el: HTMLElement) {
+  if (!el.closest(POPUP) && !hostOf(el)?.closest(POPUP)) {
+    escape(el);
+    return;
+  }
+  // Pressing it again shuts one that says it is open; leaving the box shuts the rest.
+  if (el.getAttribute('aria-expanded') === 'true' && !(el instanceof HTMLInputElement)) press(el);
+  el.blur?.();
 }
 
 const STYLE_ID = 'wera-fill-style';
@@ -144,7 +158,7 @@ function saysNoOptions(el: HTMLElement): boolean {
  * Waits for an option that means value to show (up to ~2s; lists that search a server as you
  * type, such as schools, get longer), then picks it.
  */
-async function pickOpen(el: HTMLElement, value: string, purpose: FieldPurpose | null, patience = 2000): Promise<(Option & { node: HTMLElement }) | null> {
+async function pickOpen(el: HTMLElement, value: string, purpose: FieldPurpose | null, patience = 2000, seen: { any?: boolean } = {}): Promise<(Option & { node: HTMLElement }) | null> {
   const start = Date.now();
   let shownSince = 0;
   let anything = false;
@@ -152,8 +166,10 @@ async function pickOpen(el: HTMLElement, value: string, purpose: FieldPurpose | 
     if (!first) await wait(30);
     const options = openOptions(el);
     // No list, not even "Loading...", a second after asking: none is coming.
-    if (options.length) anything = true;
+    if (options.length) anything = seen.any = true;
     else if (!anything && Date.now() - start > 1000) return null;
+    // The page shut the list again before it showed anything (Rippling, as it re-renders): asking again is quicker than waiting.
+    else if (!anything && Date.now() - start > 250 && el.getAttribute('aria-expanded') === 'false') return null;
     const hit = matchOption(options, value, purpose) as (Option & { node: HTMLElement }) | null;
     if (hit) {
       press(hit.node);
@@ -268,10 +284,14 @@ async function fillCombobox(el: HTMLInputElement, value: string, purpose: FieldP
     const hit = await pickOpen(el, value, purpose, school && typed ? 3500 : 2000);
     if (!hit) continue;
     const took = () => !!comboboxChoice(el) || (wrapperText(el) !== before && wrapperText(el).includes(hit.label.slice(0, 40)));
-    if (!took()) await wait(40);
+    // A busy page shows the choice a moment later: picking again, or searching on, would undo it.
+    const settled = async (ms: number) => {
+      for (let t = 0; !took() && t < ms; t += 40) await wait(40);
+    };
+    await settled(hit.node.isConnected ? 120 : 600);
     if (!took() && hit.node.isConnected && openOptions(el).some((o) => o.node === hit.node)) {
       press(hit.node);
-      await wait(40);
+      await settled(400);
     }
     if (took()) return hit.label;
   }
@@ -287,9 +307,18 @@ async function fillCombobox(el: HTMLInputElement, value: string, purpose: FieldP
       if (comboboxChoice(el)) return other.label;
     }
   }
+  // An address box that suggests places but also takes what is typed (Paylocity's): the street stays when it suggested nothing.
+  if (purpose === 'address' && !openOptions(el).length) {
+    // "Address Line 1" has the city and the rest in boxes of their own.
+    const line = /line.?1|address.?1|street/i.test(`${el.id} ${el.name} ${[...(el.labels ?? [])].map((l) => l.textContent).join(' ')}`);
+    const street = line ? firstChoice(value).split(',')[0]!.trim() : firstChoice(value);
+    setNativeValue(el, street);
+    await wait(250);
+    if (el.isConnected && el.value.trim() === street) return street;
+  }
   // Leave no half-typed search behind.
   typeSearch(el, '');
-  escape(el);
+  closeList(el);
   return null;
 }
 
@@ -333,13 +362,18 @@ function wrapperText(el: HTMLElement): string {
 /** Dropdowns that are buttons (Workday) or ARIA comboboxes: open, then pick. */
 async function fillListbox(el: HTMLElement, value: string, purpose: FieldPurpose | null): Promise<string | null> {
   focusField(el);
-  press(el);
-  const hit = await pickOpen(el, value, purpose);
-  if (!hit) {
-    escape(el);
-    return null;
+  // A list that never opened, or that the page shut at once, is asked for again: up to three times.
+  for (let tries = 0; tries < 3; tries++) {
+    if (tries) await wait(120);
+    const seen: { any?: boolean } = {};
+    if (el.getAttribute('aria-expanded') !== 'true' || !openOptions(el).length) press(el);
+    const hit = await pickOpen(el, value, purpose, 2000, seen);
+    if (hit) return hit.label;
+    // It showed its choices, and this is not one of them.
+    if (seen.any || el.getAttribute('aria-expanded') !== 'false') break;
   }
-  return hit.label;
+  closeList(el);
+  return null;
 }
 
 /**
@@ -361,7 +395,7 @@ export async function peekOptions(fields: Field[], wait_ = 900): Promise<Record<
       await wait(60);
       labels = openOptions(f.el).map((o) => o.label).filter((l) => l && !/^(loading|searching)\b/i.test(l) && !isPlaceholderOption(l));
     }
-    escape(f.el);
+    closeList(f.el);
     f.el.blur?.();
     if (labels.length) out[f.id] = [...new Set(labels)].slice(0, 120);
     await wait(60);
@@ -459,6 +493,8 @@ export async function verifyFileUpload(input: HTMLInputElement, fileName: string
     if (Date.now() - start >= maxWait) break;
   }
   if (shown() || (input.files && input.files.length > 0)) return { ok: true };
+  // A slow connection: the site took the file and is still sending it.
+  if (uploading()) return { ok: false, note: 'still uploading: check that the file shows before you submit' };
   return { ok: false, note: 'the site did not accept the file: attach it yourself' };
 }
 
@@ -588,6 +624,7 @@ export async function enterValue(f: Field, purpose: FieldPurpose | null, value: 
         res.note = `enter it yourself ("${value}" doesn't fit this field)`;
         return;
       }
+      const dateBox = takesDate(el);
       setNativeValue(el, shaped);
       // Controlled React inputs (e.g. Duolingo) can clear the box when blur fires synchronously before
       // React flushes the input state update: retry with a brief settle before change/blur.
@@ -596,6 +633,20 @@ export async function enterValue(f: Field, purpose: FieldPurpose | null, value: 
         await wait(40);
         el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
         el.dispatchEvent(new Event('blur', { bubbles: true, composed: true }));
+      }
+      // A date box with a calendar behind it (Workable's) drops what is typed until it has been opened.
+      if (dateBox) {
+        await wait(60);
+        if (!el.value.trim()) {
+          press(el);
+          await wait(300);
+          // Opened, it can turn into a native date box (Paylocity's), which takes only ISO dates.
+          setNativeValue(el, (el.type === 'date' && formatFor(el, value, purpose)) || shaped, false);
+          await wait(80);
+          el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+          el.dispatchEvent(new Event('blur', { bubbles: true, composed: true }));
+          await wait(60);
+        }
       }
       // Date part boxes (Workday's month and year) also listen for the digits being typed.
       if (el.getAttribute('role') === 'spinbutton') {
