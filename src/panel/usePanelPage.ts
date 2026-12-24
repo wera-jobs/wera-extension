@@ -50,7 +50,7 @@ export function usePanelPage(handle: PageHandle, signedIn: boolean, formFrames =
     setState((s) => ({ ...s, loading: true, error: '' }));
     try {
       const info = await frames('read');
-      const job = signedIn ? await sendSafe<WeraJob | null>({ type: 'wera:job-resolve', url: location.href, title: handle.title || info.draft?.title || '', referrer: document.referrer, company: info.draft?.company || handle.company || '' }) : null;
+      const job = signedIn ? await sendSafe<WeraJob | null>({ type: 'wera:job-resolve', url: location.href, title: handle.title || info.draft?.title || '', referrer: document.referrer, company: info.draft?.company || handle.company || '', posting: handle.kind === 'posting' || !!info.draft }) : null;
       if (mine === run.current) {
         setState((s) => ({
           ...s,

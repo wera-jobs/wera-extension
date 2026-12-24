@@ -14,7 +14,7 @@ import { listen } from '../content/listen';
 import { groupOf, snapshot } from '../content/plan';
 import { bodyText, looksSubmitted, submittedAddress } from '../content/watch';
 import { extensionAlive, sendSafe } from '../shared/alive';
-import { detailPurpose } from '../shared/details';
+import { detailPurpose, WORK_RIGHTS } from '../shared/details';
 import { answersToLearn, type LearnedAnswer } from '../shared/learn';
 import type { JobConfirmed, JobRequest, SubmitReply } from '../shared/jobs';
 import { HIDDEN_SITES, SETTINGS_KEY, siteKey } from '../shared/settings';
@@ -58,10 +58,11 @@ const SENDS = /^(submit|submit (my |your )?application|send|send application|app
  * only those it lacks, see shared/details.ts). Open answers, job and
  * school blocks and lone tick boxes are not details.
  */
-export function formDetails(doc: Document, snap = snapshot(doc)): { purpose: FieldPurpose; value: string }[] {
+export function formDetails(doc: Document, snap = snapshot(doc)): { purpose: FieldPurpose; value: string; question?: string }[] {
   return snap
     .filter((f): f is typeof f & { purpose: FieldPurpose } => detailPurpose(f.purpose) && !ENTRY_PURPOSES.has(f.purpose) && f.kind !== 'checkbox')
-    .map((f) => ({ purpose: f.purpose, value: f.value }));
+    // Work rights hold for the country the question is about.
+    .map((f) => ({ purpose: f.purpose, value: f.value, ...(WORK_RIGHTS.has(f.purpose) ? { question: f.label } : {}) }));
 }
 
 /**

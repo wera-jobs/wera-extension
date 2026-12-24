@@ -15,8 +15,8 @@ import { loadFlow, saveFlow } from '../shared/flow';
 import { clearProfileCache, loadProfileCache } from '../shared/profileCache';
 import { loadSettings } from '../shared/settings';
 import { submitEventName } from './submitName';
-import { loadSession, notePage, saveSession, recentTabJob, rememberTabJob, tabJob, tabPages as pages } from '../shared/storage';
-import { hostOf, originOf, siteOf } from '../shared/url';
+import { forgetTabJob, loadSession, notePage, saveSession, recentTabJob, rememberTabJob, tabJob, tabPages as pages } from '../shared/storage';
+import { hostOf, originOf, otherPosting, siteOf } from '../shared/url';
 import { isJobSiteHost } from '../shared/jobSites';
 import type { FieldPurpose } from '../shared/types';
 import { quickSkillScore } from '../shared/quickSkillScore';
@@ -67,6 +67,15 @@ function matchesCrossOriginJob(url: string, title: string, job: WeraJob, pageCom
   return !!title && sameRole(title, job.title) && isJobSiteHost(hostOf(url));
 }
 
+/** Whether two titles name one posting: closer than sameRole, which takes "Backend Engineer" for "Frontend Engineer". */
+function sameTitle(a: string, b: string): boolean {
+  const words = (s: string) => new Set(s.toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, ' ').split(' ').filter((w) => w && !['and', 'the', 'of', 'a', 'an', 'in', 'at'].includes(w)));
+  const x = words(a);
+  const y = words(b);
+  if (!x.size || !y.size) return true;
+  return [...x].filter((w) => y.has(w)).length / Math.min(x.size, y.size) > 0.6;
+}
+
 /** Multi-job boards where one tab clicks across dozens of distinct roles on the same origin. */
 const MULTI_JOB_BOARD = /(^|\.)(linkedin\.com|indeed\.[a-z.]+|glassdoor\.[a-z.]+|ziprecruiter\.com|monster\.com|wellfound\.com)$/i;
 
@@ -76,18 +85,27 @@ const MULTI_JOB_BOARD = /(^|\.)(linkedin\.com|indeed\.[a-z.]+|glassdoor\.[a-z.]+
  * this tab showed on the same site, else the one the dashboard opened it
  * for, else the one an autofill in progress is for, else a recent
  * cross-origin Apply redirect whose ATS URL or title matches the job.
+ * A page that is plainly another posting takes none of those (#440).
  */
-export async function resolveJob(api: WeraApi, tabId: number, url: string, title = '', referrer = '', company = ''): Promise<WeraJob | null> {
+export async function resolveJob(api: WeraApi, tabId: number, url: string, title = '', referrer = '', company = '', posting = false): Promise<WeraJob | null> {
   const origin = originOf(url);
   const host = hostOf(url);
   const isBoard = MULTI_JOB_BOARD.test(host);
+  // Set when a candidate is refused: this tab has moved on to another job.
+  let moved = false;
+  const fits = (cand: WeraJob | null): WeraJob | null => {
+    if (!cand) return null;
+    if (!otherPosting(url, cand.url) && !(posting && title && !sameTitle(title, cand.title))) return cand;
+    moved = true;
+    return null;
+  };
   let job = await api.lookup(url).then((r) => r.job).catch(() => null);
-  if (!job && !isBoard && referrer && referrer !== url && originOf(referrer) === origin) job = await api.lookup(referrer).then((r) => r.job).catch(() => null);
+  if (!job && !isBoard && referrer && referrer !== url && originOf(referrer) === origin) job = fits(await api.lookup(referrer).then((r) => r.job).catch(() => null));
   if (!job) {
     const remembered = await tabJob(tabId, origin);
     const cand = remembered ? await api.job(remembered).catch(() => null) : null;
     // On multi-job boards (LinkedIn, Indeed, Glassdoor), never leak Job A onto Job B across SPA clicks (#296).
-    if (cand && (!isBoard || (!!title && sameRole(title, cand.title)))) job = cand;
+    if (cand && (!isBoard || (!!title && sameRole(title, cand.title)))) job = fits(cand);
   }
   if (!job) {
     const h = await tabHandoff(tabId);
@@ -96,18 +114,20 @@ export async function resolveJob(api: WeraApi, tabId: number, url: string, title
   }
   if (!job && origin && !isBoard) {
     const flow = await loadFlow(tabId, host);
-    if (flow?.jobId) job = await api.job(flow.jobId).catch(() => null);
+    if (flow?.jobId) job = fits(await api.job(flow.jobId).catch(() => null));
   }
   if (!job && !isBoard && referrer && referrer !== url && originOf(referrer) !== origin) {
     const fromRef = await api.lookup(referrer).then((r) => r.job).catch(() => null);
-    if (fromRef && matchesCrossOriginJob(url, title, fromRef, company)) job = fromRef;
+    if (fromRef && matchesCrossOriginJob(url, title, fromRef, company)) job = fits(fromRef);
   }
   if (!job && !isBoard) {
     const recent = await recentTabJob(tabId);
     const cand = recent ? await api.job(recent).catch(() => null) : null;
-    if (cand && matchesCrossOriginJob(url, title, cand, company)) job = cand;
+    if (cand && matchesCrossOriginJob(url, title, cand, company)) job = fits(cand);
   }
   if (job && origin) await rememberTabJob(tabId, origin, job.id);
+  // The pages that follow (its form, its "thank you") are not the earlier job's either.
+  else if (moved) await forgetTabJob(tabId);
   return job;
 }
 
@@ -160,7 +180,7 @@ export async function handleJobRequest(msg: JobRequest, tabId: number, tabUrl: s
     case 'wera:job-learn': {
       if (!api) return null;
       const [keys] = await Promise.all([
-        msg.entries.length ? learnDetails(api, msg.entries) : Promise.resolve([] as string[]),
+        msg.entries.length ? learnDetails(api, msg.entries, (await pages())[tabId]?.draft?.location) : Promise.resolve([] as string[]),
         msg.answers?.length ? learnAnswers(api, tabId, msg.answers) : Promise.resolve(0),
       ]);
       return keys;
@@ -169,7 +189,7 @@ export async function handleJobRequest(msg: JobRequest, tabId: number, tabUrl: s
       await rememberTabJob(tabId, originOf(tabUrl), msg.jobId);
       return true;
     case 'wera:job-resolve': {
-      const job = api ? await resolveJob(api, tabId, msg.url, msg.title, msg.referrer, msg.company) : null;
+      const job = api ? await resolveJob(api, tabId, msg.url, msg.title, msg.referrer, msg.company, msg.posting) : null;
       setBadge(tabId, job);
       return job;
     }
@@ -219,11 +239,11 @@ export async function handleJobRequest(msg: JobRequest, tabId: number, tabUrl: s
  * they type. Self-identification is never learned silently. Returns the
  * keys saved.
  */
-export async function learnDetails(api: WeraApi, entries: { purpose: FieldPurpose; value: string }[]): Promise<string[]> {
+export async function learnDetails(api: WeraApi, entries: { purpose: FieldPurpose; value: string; question?: string }[], jobLocation = ''): Promise<string[]> {
   // "Remember my answers" covers details too (#303).
   if (!(await loadSettings()).learn) return [];
   const view = await api.applicant();
-  const learned = learnedDetails(view.applicant, entries);
+  const learned = learnedDetails(view.applicant, entries, jobLocation);
   const keys = Object.keys(learned);
   if (keys.length) {
     await api.saveApplicant({ ...view.applicant, ...learned });
