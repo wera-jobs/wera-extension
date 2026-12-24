@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.27.2](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.27.1...wera-extension-v0.27.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **answers:** keep a saved answer to the subject it was given for ([fde7ca2](https://github.com/wera-jobs/wera-extension/commit/fde7ca292522b43570d224b579fce92a634c7588)), refs [#439](https://github.com/wera-jobs/wera-extension/issues/439)
+* application form fixes from the Dec 24 hands-on test ([5dd6128](https://github.com/wera-jobs/wera-extension/commit/5dd6128cf105b5e784234e634b60967d42508e06))
+* **autofill:** survive pages that redraw, close lists or open popups while filling ([c4413a0](https://github.com/wera-jobs/wera-extension/commit/c4413a07f1807493dcd07a934c801645de61fb03))
+* **classify:** understand more wordings of work rights, address, degree and place questions ([b6a9af1](https://github.com/wera-jobs/wera-extension/commit/b6a9af183671e9740365e36fd5e98a0c82b3c6d3))
+* **content:** settle employer, degree and place questions only when sure ([e064f84](https://github.com/wera-jobs/wera-extension/commit/e064f849a854db92782ad9006cb242d1747cb6d0))
+* December audit, batch 1 ([ee28a3c](https://github.com/wera-jobs/wera-extension/commit/ee28a3c264dc8e4e82435988ae7de84001eaef00))
+* **fields:** read choice questions, labels and required marks the way each form draws them ([600bf56](https://github.com/wera-jobs/wera-extension/commit/600bf5692e9c77ac40a784eae3a6a57c63e9573b))
+* **fill:** write whole dates in number-only date boxes ([a03537b](https://github.com/wera-jobs/wera-extension/commit/a03537be15b06e900cc54d98f5d56286054a02ef)), refs [#444](https://github.com/wera-jobs/wera-extension/issues/444)
+* **jobs:** tell a second posting on a site from the first, and work rights by country ([c1ef7fb](https://github.com/wera-jobs/wera-extension/commit/c1ef7fb964b3b6650b44480ad3b56d8538934616))
+* **linkedin:** Tailor resume saves the job and tailors at once ([102e5a5](https://github.com/wera-jobs/wera-extension/commit/102e5a59465d0ccc4df0d82a3fb121c6b3e67da6)), refs [#446](https://github.com/wera-jobs/wera-extension/issues/446)
+* **match:** never pick a higher clearance, another state's city or a wrong month ([155062e](https://github.com/wera-jobs/wera-extension/commit/155062eb91af8ef23a9454aa122b878a44f03bca)), refs [#443](https://github.com/wera-jobs/wera-extension/issues/443)
+* **match:** pick visa statuses, degrees and sources by meaning, and shape dates and phones to the box ([3d3b9dc](https://github.com/wera-jobs/wera-extension/commit/3d3b9dc12cbeebc57b22c4449a8dc8389ce0efe9))
+* **panel:** follow the person's edits and count what the page already answered ([fe162d9](https://github.com/wera-jobs/wera-extension/commit/fe162d9b0af109f923f47935c8c2e9ecae2e5546))
+* second batch from the December 23 audit ([8309775](https://github.com/wera-jobs/wera-extension/commit/83097757d682dc24cf77e2d24fae919c25cf375e))
+* **sites:** fill Paylocity, Workable, Breezy and Greenhouse employment blocks correctly ([913cea1](https://github.com/wera-jobs/wera-extension/commit/913cea1d571428ab7e21bb77f6457d6396f86f72))
+* **storage:** keep each tab's state under its own key ([ca03223](https://github.com/wera-jobs/wera-extension/commit/ca03223ce4260672c4b296f8dea4599e05489243)), refs [#448](https://github.com/wera-jobs/wera-extension/issues/448)
+* **undo:** leave what the person changed, and report only Wera's own fills ([303db56](https://github.com/wera-jobs/wera-extension/commit/303db56a28a9cce456711d8c168474047a2d43a1))
+* **watch:** an incomplete application is not a submitted one ([2de7042](https://github.com/wera-jobs/wera-extension/commit/2de7042b9ae37cb724c12d20581d4962128e76fb)), refs [#441](https://github.com/wera-jobs/wera-extension/issues/441)
+
 ## [0.27.1](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.27.0...wera-extension-v0.27.1) (2026-12-17)
 
 
