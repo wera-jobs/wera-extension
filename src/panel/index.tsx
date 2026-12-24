@@ -2,7 +2,7 @@
 // the page script finds a posting or an application (or the user clicks
 // the toolbar icon). React, styled with the dashboard's design inside a
 // closed shadow root that is put back if the page rebuilds itself.
-import { session } from '../shared/session';
+import { readTab, writeTab } from '../shared/tabStore';
 import { StrictMode, useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { PageHandle } from '../page';
@@ -37,22 +37,15 @@ const TAB_OPEN_FOR = 30 * 60_000;
 
 /** The panel's last state in this tab: open, collapsed, or nothing recent. */
 export async function tabOpen(tabId: number, now = Date.now()): Promise<boolean | null> {
-  const got = await session().get(TAB_OPEN).catch((): Record<string, unknown> => ({}));
-  const e = (got[TAB_OPEN] as Record<string, { open: boolean; at: number }> | undefined)?.[tabId];
+  const e = await readTab<{ open: boolean; at: number }>(TAB_OPEN, tabId).catch(() => undefined);
   return e && now - e.at < TAB_OPEN_FOR ? e.open : null;
 }
 
-async function rememberTabOpen(tabId: number, open: boolean): Promise<void> {
-  const got = await session().get(TAB_OPEN);
-  const now = Date.now();
-  const map = Object.fromEntries(Object.entries((got[TAB_OPEN] as Record<string, { open: boolean; at: number }> | undefined) ?? {}).filter(([, e]) => now - e.at < TAB_OPEN_FOR));
-  map[tabId] = { open, at: now };
-  await session().set({ [TAB_OPEN]: map });
-}
+const rememberTabOpen = (tabId: number, open: boolean) => writeTab(TAB_OPEN, tabId, { open, at: Date.now() });
 
 /** Messages the background sends the panel. */
 type PanelMessage =
-  | { type: 'wera:panel-show'; tabId: number; open?: boolean; fill?: boolean; formFrame?: boolean; add?: { text?: string; url?: string } }
+  | { type: 'wera:panel-show'; tabId: number; open?: boolean; fill?: boolean; formFrame?: boolean; tailor?: boolean; add?: { text?: string; url?: string } }
   | { type: 'wera:panel-toggle' }
   /** Alt+Shift+J: the next field that needs the person (#276). */
   | { type: 'wera:panel-step' };
@@ -130,6 +123,8 @@ export interface Show {
   opens: number;
   toggles: number;
   fills: number;
+  /** "Tailor resume" pressed on LinkedIn's card (#446). */
+  tailors: number;
   /** The right-click menu's "Add a job to Wera", with the text and link it was used on (#316). */
   adds: number;
   addText?: string;
@@ -163,14 +158,14 @@ export function App({ handle, show }: { handle: PageHandle; show: Show }) {
     setSeen(show);
     // Only the user brings a hidden Wera back (toolbar icon, shortcut, right-click menu):
     // a frame announcing its form again never does.
-    const asked = show.opens > seen.opens || show.fills > seen.fills || show.toggles > seen.toggles || show.adds > seen.adds;
+    const asked = show.opens > seen.opens || show.fills > seen.fills || show.toggles > seen.toggles || show.adds > seen.adds || show.tailors > seen.tailors;
     if (gone) {
       if (asked) {
         setGone(false);
         setJustHidden(false);
         setOpen(true);
       }
-    } else if (show.opens > seen.opens || show.fills > seen.fills || show.adds > seen.adds) setOpen(true);
+    } else if (show.opens > seen.opens || show.fills > seen.fills || show.adds > seen.adds || show.tailors > seen.tailors) setOpen(true);
     // The toolbar icon closes an open panel all the way (not to the side tab), and opens a collapsed one.
     else if (show.toggles > seen.toggles) {
       if (open) setGone(true);
@@ -201,7 +196,7 @@ export function App({ handle, show }: { handle: PageHandle; show: Show }) {
   }, [tabId]);
   // A single-page site moved to something that is not a job page: step aside, unless the user opened Wera here.
   const jobPage = !!page.handle.kind || !!page.info?.hasForm || !!page.submitted || show.formFrames > 0;
-  const shown = server !== undefined && !gone && (jobPage || page.loading || show.opens > 0 || show.toggles > 0 || show.fills > 0 || show.adds > 0);
+  const shown = server !== undefined && !gone && (jobPage || page.loading || show.opens > 0 || show.toggles > 0 || show.fills > 0 || show.adds > 0 || show.tailors > 0);
   const addRequest = useMemo(() => (show.adds ? { n: show.adds, text: show.addText, url: show.addUrl } : undefined), [show.adds, show.addText, show.addUrl]);
   // The site confirmed the application: say so, then leave the page (or close the tab).
   const confirmed = page.submitted && page.submitted.state !== 'off' && page.submitted !== seenReply ? page.submitted : null;
@@ -217,7 +212,7 @@ export function App({ handle, show }: { handle: PageHandle; show: Show }) {
     <>
       {!confirmed && (
         <Panel api={api} page={page} settings={settings} setSettings={setSettings} tabId={show.tabId} open={open} onOpen={onOpen} docked={wide}
-          fillRequest={show.fills} addRequest={addRequest} onSignedIn={reload} onSignedOut={reload} onHideSite={(how?: HideChoice) => { setGone(true); setJustHidden(how === 'visit'); }} />
+          fillRequest={show.fills} tailorRequest={show.tailors} addRequest={addRequest} onSignedIn={reload} onSignedOut={reload} onHideSite={(how?: HideChoice) => { setGone(true); setJustHidden(how === 'visit'); }} />
       )}
       {confirmed && (
         <AppliedAlert api={api} reply={confirmed}
@@ -239,7 +234,7 @@ export function App({ handle, show }: { handle: PageHandle; show: Show }) {
   );
 }
 
-function mount(handle: PageHandle, first: { tabId: number; open?: boolean; fill?: boolean; formFrame?: boolean; add?: { text?: string; url?: string } }) {
+function mount(handle: PageHandle, first: { tabId: number; open?: boolean; fill?: boolean; formFrame?: boolean; tailor?: boolean; add?: { text?: string; url?: string } }) {
   loadFonts(document);
   const host = document.createElement('wera-panel');
   const shadow = host.attachShadow({ mode: __WERA_E2E__ ? 'open' : 'closed' });
@@ -303,7 +298,7 @@ function mount(handle: PageHandle, first: { tabId: number; open?: boolean; fill?
   });
 
   const root = createRoot(box);
-  let show: Show = { tabId: first.tabId, initial: false, collapsedHere: false, opens: 0, toggles: 0, fills: 0, adds: 0, formFrames: first.formFrame ? 1 : 0 };
+  let show: Show = { tabId: first.tabId, initial: false, collapsedHere: false, opens: 0, toggles: 0, fills: 0, tailors: 0, adds: 0, formFrames: first.formFrame ? 1 : 0 };
   const render = () => root.render(<StrictMode><App handle={handle} show={show} /></StrictMode>);
 
   // Open at first as it was on this tab's last page (the posting before its application), else
@@ -311,14 +306,14 @@ function mount(handle: PageHandle, first: { tabId: number; open?: boolean; fill?
   void Promise.all([chrome.storage.local.get(COLLAPSED), tabOpen(first.tabId)]).then(([g, lastInTab]) => {
     const collapsed = lastInTab === false || (lastInTab == null && !!(g[COLLAPSED] as Record<string, number> | undefined)?.[location.host]);
     const atFirst = lastInTab === true || ((handle.kind === 'form' || !!first.formFrame) && !collapsed);
-    show = { ...show, collapsedHere: collapsed, initial: !!first.open || !!first.fill || !!first.add || atFirst || !!handle.submitted, fills: first.fill ? 1 : 0,
+    show = { ...show, collapsedHere: collapsed, initial: !!first.open || !!first.fill || !!first.tailor || !!first.add || atFirst || !!handle.submitted, fills: first.fill ? 1 : 0, tailors: first.tailor ? 1 : 0,
       adds: first.add ? 1 : 0, addText: first.add?.text, addUrl: first.add?.url };
     render();
   }, () => render());
 
   chrome.runtime.onMessage.addListener((msg: PanelMessage, _sender, reply) => {
     if (msg?.type === 'wera:panel-show') {
-      show = { ...show, tabId: msg.tabId, opens: show.opens + (msg.open ? 1 : 0), fills: show.fills + (msg.fill ? 1 : 0), formFrames: show.formFrames + (msg.formFrame ? 1 : 0),
+      show = { ...show, tabId: msg.tabId, opens: show.opens + (msg.open ? 1 : 0), fills: show.fills + (msg.fill ? 1 : 0), tailors: show.tailors + (msg.tailor ? 1 : 0), formFrames: show.formFrames + (msg.formFrame ? 1 : 0),
         ...(msg.add ? { adds: show.adds + 1, addText: msg.add.text, addUrl: msg.add.url } : {}) };
       render();
     } else if (msg?.type === 'wera:panel-step') {

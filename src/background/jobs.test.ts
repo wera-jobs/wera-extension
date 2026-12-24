@@ -64,14 +64,14 @@ describe('job requests in the background', () => {
     const { calls, session } = setup();
     expect(await handleJobRequest({ type: 'wera:job-seen', kind: 'form', draft: null }, TAB, URL1)).toBe(true);
     expect(calls).toEqual([]);
-    expect(session['wera.tabPages']).toMatchObject({ [TAB]: { formAt: expect.any(Number) } });
+    expect(session[`wera.tabPages.${TAB}`]).toMatchObject({ formAt: expect.any(Number) });
   });
 
   it('marks an active autofill flow as continuing when the user clicks the site Next button', async () => {
     const { session } = setup();
-    session['wera.flows'] = { [TAB]: { runId: 5, host: 'jobs.example', jobId: 9, pages: 1, continuing: false, at: Date.now() } };
+    session[`wera.flows.${TAB}`] = { runId: 5, host: 'jobs.example', jobId: 9, pages: 1, continuing: false, at: Date.now() };
     expect(await handleJobRequest({ type: 'wera:job-continuing' }, TAB, `${URL1}/apply`)).toBe(true);
-    expect((session['wera.flows'] as Record<number, { continuing: boolean; pages: number }>)[TAB]).toMatchObject({ continuing: true, pages: 2 });
+    expect(session[`wera.flows.${TAB}`]).toMatchObject({ continuing: true, pages: 2 });
   });
 
   it('knows an application by the posting that led to it, and remembers the job a panel saved', async () => {

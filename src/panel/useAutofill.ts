@@ -332,7 +332,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     setRows((rs) => rs.map((r) => {
       const x = by.get(r.id);
       // Stopped before its turn: back to how it stood, to fill on the next run.
-      return !x ? r : x.status === 'skipped' ? { ...r, status: undefined, result: undefined } : { ...r, status: x.status, result: x.note ?? x.value };
+      return !x ? r : x.status === 'skipped' ? { ...r, status: undefined, result: undefined } : { ...r, status: x.status, result: x.note ?? x.value, byPerson: x.status === 'already' ? r.byPerson : undefined };
     }));
     const missed = results.filter((x) => x.status === 'review');
     if (missed.length) log.info('autofill', `${missed.length} field(s) to check`, missed.map((x) => `${x.label}: ${x.note ?? ''}`));
@@ -538,7 +538,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
     if (reported.current || !runId) return;
     reported.current = true;
     const fields = latest.current.filter((r) => r.purpose).map((r) => ({
-      purpose: r.purpose!, kind: r.kind, filled: r.status === 'filled', changed: changedIds.current.has(r.id),
+      purpose: r.purpose!, kind: r.kind, filled: r.status === 'filled' && !r.byPerson, changed: !r.byPerson && changedIds.current.has(r.id),
     }));
     changedIds.current = new Set();
     if (fields.length) void api.addRunFields(runId, siteRef.current || host, fields).catch((e: unknown) => log.warn('autofill', 'reporting the page\'s fields failed', e));
@@ -575,10 +575,13 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       return [];
     });
     const back = new Set(got.filter((r) => r.ok).map((r) => r.id));
-    const stuck = got.filter((r) => !r.ok);
+    const theirs = got.filter((r) => r.changed).length;
+    const stuck = got.filter((r) => !r.ok && !r.changed);
+    const kept = theirs ? ` ${theirs} you changed since stay${theirs === 1 ? 's' : ''} as you left ${theirs === 1 ? 'it' : 'them'}.` : '';
     setRows((rs) => rs.map((r) => (back.has(r.id) ? { ...r, status: undefined, result: '', reverted: true, drafted: false, chosen: false, note: 'put back as it was' } : r)));
-    if (stuck.length) setNotice(`Put back ${back.size}; ${stuck.length} Wera couldn't clear: change ${stuck.length === 1 ? 'it' : 'them'} on the page.`);
-    else if (back.size) setNotice(ids ? 'Put back as it was.' : `Put ${back.size} field${back.size === 1 ? '' : 's'} back as they were.`);
+    if (stuck.length) setNotice(`Put back ${back.size}; ${stuck.length} Wera couldn't clear: change ${stuck.length === 1 ? 'it' : 'them'} on the page.${kept}`);
+    else if (theirs && !back.size) setNotice(`Nothing to put back.${kept}`);
+    else if (back.size) setNotice(ids ? 'Put back as it was.' : `Put ${back.size} field${back.size === 1 ? '' : 's'} back as ${back.size === 1 ? 'it was' : 'they were'}.${kept}`);
   }, []);
 
   /** Never fill this field on this site again, or fill it again (#271). */
@@ -786,7 +789,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       if (msg?.type !== 'wera:frame-event') return;
       if (msg.event.type === 'wera:fill-progress') {
         const res = msg.event.result;
-        setRows((rs) => rs.map((r) => (r.id === res.id ? { ...r, status: res.status, result: res.note ?? res.value } : r)));
+        setRows((rs) => rs.map((r) => (r.id === res.id ? { ...r, status: res.status, byPerson: res.status === 'already' ? r.byPerson : undefined, result: res.note ?? res.value } : r)));
         return;
       }
       if (msg.event.type !== 'wera:field-changed') return;
@@ -797,7 +800,7 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       // If the user manually filled a "Needs you" / review field on the page, update Completion & Needs you live (#365).
       if (row.status !== 'filled' && row.status !== 'already') {
         if (!nextVal) return;
-        setRows((rs) => rs.map((r) => (r.id === id ? { ...r, status: 'filled', result: nextVal, drafted: undefined, chosen: undefined } : r)));
+        setRows((rs) => rs.map((r) => (r.id === id ? { ...r, status: 'filled', byPerson: true, result: nextVal, drafted: undefined, chosen: undefined } : r)));
         return;
       }
       // Editing a drafted or inferred answer confirms it as the user's own, clearing it from Needs you (#386).
@@ -806,7 +809,8 @@ export function useAutofill(api: WeraApi, page: PanelPageState, settings: Settin
       }
       const prevVal = (row.result || row.value).trim();
       if (nextVal === prevVal) return;
-      changedIds.current.add(id);
+      // Their own answer changed again is no correction of Wera's (#447).
+      if (!row.byPerson) changedIds.current.add(id);
       if (!nextVal) return;
       if (row.group === 'questions' || row.group === 'other') {
         if (!settings.learn) return;

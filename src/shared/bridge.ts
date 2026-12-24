@@ -2,6 +2,7 @@
 // on the dashboard's pages (registered for the user's own server), and
 // what the dashboard hands over when the user opens a job's site.
 import { session } from './session';
+import { readTab, writeTab } from './tabStore';
 
 export const BRIDGE_FROM_DASHBOARD = 'wera-dashboard';
 export const BRIDGE_FROM_EXTENSION = 'wera-extension';
@@ -81,23 +82,13 @@ export async function takeHandoff(tab: { id?: number; openerTabId?: number; pend
   return false;
 }
 
-async function handoffs(): Promise<Record<string, Handoff>> {
-  const got = await session().get(HANDOFFS);
-  return (got[HANDOFFS] as Record<string, Handoff> | undefined) ?? {};
-}
-
 export async function bindTab(tabId: number, h: Handoff | null): Promise<void> {
-  const map = await handoffs();
-  if (h) map[tabId] = h;
-  else delete map[tabId];
-  // Old bindings go.
-  for (const [k, v] of Object.entries(map)) if (Date.now() - v.at > HANDOFF_TTL) delete map[k];
-  await session().set({ [HANDOFFS]: map });
+  await writeTab(HANDOFFS, tabId, h);
 }
 
 /** The job the dashboard opened this tab for, if any. */
 export async function tabHandoff(tabId: number): Promise<Handoff | null> {
-  const h = (await handoffs())[tabId];
+  const h = await readTab<Handoff>(HANDOFFS, tabId);
   return h && Date.now() - h.at < HANDOFF_TTL ? h : null;
 }
 

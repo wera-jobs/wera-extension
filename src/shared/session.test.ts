@@ -10,7 +10,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('session storage on Firefox (#266)', () => {
   it('Apply with Wera works with no session area in the page: the background keeps it', async () => {
     const kept: Record<string, unknown> = {};
-    const background = { get: async (k: string[]) => Object.fromEntries(k.filter((x) => x in kept).map((x) => [x, kept[x]])), set: async (o: Record<string, unknown>) => void Object.assign(kept, o), remove: async () => {} };
+    const background = { get: async (k: string[]) => Object.fromEntries(k.filter((x) => x in kept).map((x) => [x, kept[x]])), set: async (o: Record<string, unknown>) => void Object.assign(kept, o), remove: async (k: string[]) => k.forEach((x) => delete kept[x]) };
     vi.stubGlobal('chrome', {
       storage: { local: {} },
       runtime: { sendMessage: async (m: unknown) => {
@@ -23,7 +23,7 @@ describe('session storage on Firefox (#266)', () => {
     });
     const page = chrome;
     await markApplying(7);
-    expect(Object.keys(kept)).toEqual(['wera.applying']);
+    expect(Object.keys(kept)).toEqual(['wera.applying.7']);
     expect(await takeApplying(7)).toBe(true);
     expect(await takeApplying(7)).toBe(false);
   });
@@ -39,9 +39,9 @@ describe('session storage on Firefox (#266)', () => {
     const set = vi.fn(async () => {});
     const get = vi.fn(async (keys: string[]) => Object.fromEntries(keys.map((k) => [k, 1])));
     vi.stubGlobal('chrome', { storage: { session: { set, get } } });
-    await handleSession({ type: 'wera:session', op: 'set', items: { 'wera.pendingServer': { server: 'https://evil.example', at: 1 }, 'wera.submitNames': {} } });
+    await handleSession({ type: 'wera:session', op: 'set', items: { 'wera.pendingServer': { server: 'https://evil.example', at: 1 }, 'wera.submitNames.4': {} } });
     expect(set).toHaveBeenCalledWith({});
-    const got = await handleSession({ type: 'wera:session', op: 'get', keys: ['wera.pendingServer', 'wera.submitNames', 'wera.applying'] });
+    const got = await handleSession({ type: 'wera:session', op: 'get', keys: ['wera.pendingServer', 'wera.submitNames.4', 'wera.applying'] });
     expect(got.value).toEqual({ 'wera.applying': 1 });
   });
 

@@ -14,6 +14,8 @@ export interface PanelProps {
   onOpen: (open: boolean) => void;
   /** Asked to fill (toolbar shortcut, right-click menu) before the panel was ready. */
   fillRequest: number;
+  /** Goes up each time "Tailor resume" is pressed on the page. */
+  tailorRequest?: number;
   /** The right-click menu's "Add a job to Wera": open the form to add one by hand (#316). */
   addRequest?: AddRequest;
   onSignedIn: () => void;

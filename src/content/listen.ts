@@ -18,7 +18,7 @@ import { readBreezyJob } from './sites/ats';
 import { pressNext } from './next';
 import { accountPage, fillAccount } from './account';
 import { revert } from './undo';
-import { addEntries, applyItems, highlight, planForm, snapshot, stopFilling, inFillQueue } from './plan';
+import { addEntries, applyItems, highlight, planForm, snapshot, stopFilling, inFillQueue, currentValue } from './plan';
 import { mainText } from './text';
 import { bodyText, looksSubmitted, watchPage } from './watch';
 
@@ -145,7 +145,7 @@ export function listen() {
         reply({ ok: highlight(pageDocument(document), msg.id) });
         return false;
       case 'wera:revert':
-        revert(pageDocument(document), msg.ids).then(reply, () => reply([]));
+        revert(pageDocument(document), msg.ids, currentValue).then(reply, () => reply([]));
         return true; // async reply
       case 'wera:account-probe':
         reply(accountPage(document));

@@ -58,10 +58,10 @@ export function session(): SessionArea {
 }
 
 // Keys content scripts never read or write: where a signed-out sign-in may come from.
-const BACKGROUND_ONLY = new Set(['wera.pendingServer', 'wera.submitNames']);
+const BACKGROUND_ONLY = /^wera\.(pendingServer|submitNames)(\.|$)/;
 
 /** Only Wera's own keys pass through the background, and not the background's own. */
-const mine = (k: string) => k.startsWith('wera.') && !BACKGROUND_ONLY.has(k);
+const mine = (k: string) => k.startsWith('wera.') && !BACKGROUND_ONLY.test(k);
 
 /** The background's side of the relay (for Firefox's content scripts). */
 export async function handleSession(msg: SessionRequest): Promise<{ ok: boolean; value?: unknown; error?: string }> {

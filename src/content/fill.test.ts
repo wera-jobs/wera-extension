@@ -602,3 +602,12 @@ describe('follow-ups and accents', () => {
     expect(first('<label for="r">Résumé*</label><input id="r" type="file">')).toBe('resume');
   });
 });
+
+describe('dates in number-only boxes (#444)', () => {
+  it('writes the whole date in the order the box shows', () => {
+    document.body.innerHTML = '<label for="d">Start date</label><input id="d" inputmode="numeric" placeholder="MM/DD/YYYY"><input id="s" inputmode="numeric" placeholder="Salary">';
+    const el = (id: string) => document.getElementById(id) as HTMLInputElement;
+    expect(formatFor(el('d'), '2027-02-01', 'start_date')).toBe('02/01/2027');
+    expect(formatFor(el('s'), '$120k', 'salary_expectation')).toBe('120000');
+  });
+});
