@@ -152,3 +152,15 @@ describe('small gaps (#493)', () => {
     expect(planForm(document, me).fields[0]?.purpose).toBe('start_date');
   });
 });
+
+describe('a phone on a form abroad (#414)', () => {
+  const phone = (jobLocation: string, extra = '') => {
+    document.body.innerHTML = `<form><label for="p">Phone</label><input id="p" type="tel">${extra}</form>`;
+    return planForm(document, { ...me, phone: '2145550147' }, { jobLocation }).fields.find((f) => f.purpose === 'phone')?.value;
+  };
+  it('carries its country code', () => {
+    expect(phone('Munich')).toMatch(/^\+1/);
+    expect(phone('Austin, TX')).not.toMatch(/^\+/);
+    expect(phone('')).not.toMatch(/^\+/);
+  });
+});
