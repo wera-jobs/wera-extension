@@ -18,6 +18,9 @@ const PAY_WORDS = /\b(salary|salaries|pay|compensation|base|wage|wages|hourly|an
 /** Words that make it something else: funding, revenue, a benefit, a bonus. */
 const NOT_PAY = /\b(raised|funding|funded|series [a-e]|revenue|valuation|billion|million|budget|stipend|reimburse\w*|allowance|bonus|401\s?\(?k|match|per (?:employee|month for)|grant|credit|deductible|donat\w*|market cap|assets)\b/i;
 
+/** What comes on top of a figure just read ("$85K to $95K plus bonus") says nothing against it. */
+const ON_TOP = /(?:\bplus|\+|\band|&|,|\bwith)\s*(?:an?\s+)?(?:[a-z-]+\s+){0,4}(?:bonus(?:es)?|401\s?\(?k\)?(?:\s+match\w*)?|stipend|grants?)\b/gi;
+
 /**
  * The sentence around text[from, to], at most 120 characters before it and
  * 60 after. Lines do not end it: postings put "Pay range:" on a line of its
@@ -28,7 +31,7 @@ function sentence(text: string, from: number, to: number): string {
   const cut = Math.max(before.search(/(?<=[.!?]\s)[^.!?]*$|^[^.!?]*$/), 0);
   const after = text.slice(to, to + 60);
   const end = after.search(/[.!?](\s|$)/);
-  return before.slice(cut) + text.slice(from, to) + (end < 0 ? after : after.slice(0, end));
+  return before.slice(cut) + text.slice(from, to) + (end < 0 ? after : after.slice(0, end)).replace(ON_TOP, ' ');
 }
 
 const num = (digits: string, k: string | undefined) => {
