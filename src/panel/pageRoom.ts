@@ -87,6 +87,7 @@ export function makeRoom(doc: Document, px: number): () => void {
   // Greenhouse replaces <html> itself once loaded: whatever root the document has now gets the margin.
   let root = doc.documentElement;
   const margin = keep(root, 'margin-right');
+  const width = keep(root, 'width');
   const moved = new Map<HTMLElement, Saved>();
   const want = `${px}px`;
   // 1, or the scale <body> is drawn at when the page cannot narrow.
@@ -141,6 +142,10 @@ export function makeRoom(doc: Document, px: number): () => void {
     }
     if (root.style.getPropertyValue('margin-right') !== want || root.style.getPropertyPriority('margin-right') !== 'important') {
       root.style.setProperty('margin-right', want, 'important');
+    }
+    // "html { width: 100% }" (Breezy) keeps the window's width whatever the margin: the page would stay under the panel.
+    if (root.style.getPropertyValue('width') !== 'auto' && root.getBoundingClientRect().width > view.innerWidth - px + OVERFLOW_PX) {
+      root.style.setProperty('width', 'auto', 'important');
     }
   };
   const placeFixed = () => {
@@ -216,6 +221,7 @@ export function makeRoom(doc: Document, px: number): () => void {
     view.removeEventListener('scroll', schedule);
     view.clearTimeout(timer);
     put(doc.documentElement, 'margin-right', margin);
+    put(doc.documentElement, 'width', width);
     if (zoomed) put(zoomed.body, 'zoom', zoomed.saved);
     unmove();
   };
