@@ -119,8 +119,8 @@ export function QuickMatch({ api, page, onScore }: { api: WeraApi; page: PanelPa
       <button type="button" className="block w-full px-3 py-2.5 text-left" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span className="flex items-center gap-2">
           <span className="min-w-0 flex-1 font-medium">
-            {coverage.matched.length ? <>Your resume has <span className="font-mono">{coverage.matched.length}</span> of this job's <span className="font-mono">{total}</span> keywords</>
-              : <>Your resume shows none of this job's <span className="font-mono">{total}</span> keywords yet</>}
+            {coverage.matched.length ? <>Quick look: your resume has <span className="font-mono">{coverage.matched.length}</span> of the <span className="font-mono">{total}</span> skills named on this page</>
+              : <>Quick look: your resume shows none of the <span className="font-mono">{total}</span> skills named on this page yet</>}
           </span>
           <ChevronDown className={clsx('size-3 shrink-0 text-muted transition-transform', open && 'rotate-180')} />
         </span>
@@ -131,7 +131,7 @@ export function QuickMatch({ api, page, onScore }: { api: WeraApi; page: PanelPa
       {open && (
         <div className="space-y-2 border-t border-border px-3 py-2">
           <Chips have={coverage.matched} lack={coverage.missing} />
-          <p className="text-faint">Words only: your fit score also weighs the role, level, place and what the job requires.{!onScore && ' Save the job to get it.'}</p>
+          <p className="text-faint">Words only. Once the job is saved, Wera reads it for the skills it really asks for, so that count can differ, and your fit score also weighs the role, level and place.{!onScore && ' Save the job to get it.'}</p>
         </div>
       )}
       {onScore && (

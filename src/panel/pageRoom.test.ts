@@ -22,6 +22,15 @@ describe('makeRoom', () => {
     expect(document.documentElement.style.getPropertyValue('margin-right')).toBe('10px');
   });
 
+  it('lets go of a full width set on <html>, which the margin cannot narrow (Breezy, #422)', () => {
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1440);
+    box(document.documentElement, 0, 1440);
+    const undo = makeRoom(document, 396);
+    expect(document.documentElement.style.getPropertyValue('width')).toBe('auto');
+    undo();
+    expect(document.documentElement.style.getPropertyValue('width')).toBe('');
+  });
+
   it('narrows a fixed bar across the window and moves a corner button left of the panel (Lever\'s header holds Apply)', () => {
     vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1440);
     document.body.innerHTML = '<header id="bar" style="position:fixed;left:0;right:0"></header><div id="chat" style="position:fixed;right:20px"></div><div id="flow"></div>';

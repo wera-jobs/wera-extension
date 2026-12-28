@@ -45,6 +45,8 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
   const filled = a.rows.filter((r) => r.status === 'filled' || r.status === 'already');
   const total = a.rows.length;
   const done = a.phase === 'filled' || a.phase === 'final';
+  // A job site's account step: the password is still to come, and its boxes are not in the list, so nothing here is "all filled" (#423).
+  const onAccount = /account|sign in/i.test((a.plan ? a.plan.gate : page.info?.gate) ?? '');
   const label = a.phase === 'reading' ? 'Reading the form…' : a.phase === 'filling' ? `Filling… ${filled.length}/${total}`
     : a.phase === 'thinking' ? `Answering ${a.thinking} question${a.thinking === 1 ? '' : 's'}…` : a.phase === 'stopping' ? 'Stopping…' : a.phase === 'continuing' ? 'Moving to the next page…'
     : done ? 'Fill again' : 'Autofill';
@@ -119,7 +121,7 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
           {guesses > 1 && <Button className="w-full" busy={a.busy} onClick={() => void a.acceptGuesses()}>Use all {guesses} guesses</Button>}
         </div>
       )}
-      {done && needs.length === 0 && total > 0 && (
+      {done && needs.length === 0 && total > 0 && !onAccount && (
         <Notice tone="good"><span className="inline-flex items-center gap-1.5"><CheckCircle2 className="size-3.5" /> Everything Wera can see is filled. Check the page, then {a.phase === 'final' ? 'submit it yourself' : 'continue'}.</span></Notice>
       )}
       {a.phase === 'filled' && a.plan?.next && !a.plan.next.final && (
@@ -130,7 +132,7 @@ export function Apply({ api, page, settings, tabId, fillRequest }: PanelProps & 
       {a.phase === 'final' && a.plan?.next?.final && (
         <p className="text-[11px] text-muted">Last page: check everything, then press <b className="text-text">{a.plan.next.label}</b> on the site yourself.</p>
       )}
-      {total > 0 && <Completion rows={a.rows} open={done} onUndo={(id) => void a.undo([id])} onNever={(r, on) => void a.setNever(r, on)} />}
+      {total > 0 && !onAccount && <Completion rows={a.rows} open={done} onUndo={(id) => void a.undo([id])} onNever={(r, on) => void a.setNever(r, on)} />}
 
       {a.corrections.length > 0 && (
         <div className="anim-rise space-y-1.5">
