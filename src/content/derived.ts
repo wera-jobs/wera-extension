@@ -23,18 +23,31 @@ const GENERAL = /^(?:do|does) you have (?:a )?(?:minimum of |at least |more than
 /** A place's words to compare ("San Francisco, CA" and "San Francisco, California" share "san francisco"). */
 const city = (s: string) => norm(s.split(',')[0] ?? '');
 
+/** One city's name, or a longer one that starts with it ("New York City"): York is not New York. */
+const sameCity = (a: string, b: string) => a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `);
+
 const LEVEL_RANK: Record<string, number> = { high_school: 1, associate: 2, bachelor: 3, master: 4, doctorate: 5 };
 const expandField = expandMajor;
 
 // A question that takes something else instead ("or higher" only names the same thing's next steps).
 const OR_ELSE = /\bor\b(?!\s+(?:higher|above|greater|more|better|beyond|advanced|an? (?:higher|advanced))\b)/i;
+// Years of work, as the details and the resume count them: not of age, residence, a licence held,
+// driving, sobriety, time since something, or a promise to stay (#486).
+const OF_WORK = /\bexperience\b|\b(?:worked|employed)\b/i;
+const NOT_OF_WORK = /\b(?:age|old|older|liv(?:e|ed|ing)|resid\w*|citizen\w*|licen[cs]\w*|driv\w*|convict\w*|conviction|felony|offen[cs]e|sober|sobriety|clean|since|commit\w*|willing|stay|remain|plan to|will you|would you|personal|volunteer\w*|hobby)\b/i;
+/** The degrees a question names, without the job titles that share their words ("store associate", "Scrum Master"). */
+const degreesIn = (q: string) => q
+  .replace(/\bassociates?\b(?!['’]s?\b|\s+degrees?\b|\s+of\s+(?:arts|science|applied)\b|\s*(?:,|\/|or)\s*(?:a\s+)?(?:bachelor|master))/gi, ' ')
+  .replace(/\b(?:scrum|web|head|quarter|brew|post)[ -]?masters?\b/gi, ' ');
+// About other people's studies, or a course that gives no degree: the resume's degree says nothing.
+const NOT_MY_DEGREE = /\b(?:mentor|teach|tutor|supervis|recruit|coach|advis|train)(?:e|ed|ing)?\b|\bboot\s?camp\b/i;
 const DEGREE = /\b(degree|diploma|bachelor|master|doctorate|ph\.?d|associate)/i;
 
 function educationAnswer(q: string, a: Applicant | Profile): Derived | null {
   if (!/^(?:is|are|do|does|did|have|has)\b/i.test(q)) return null;
   const entries = [...((a as Profile).education ?? [])];
   if (a.degree || a.major) entries.push({ school: a.school ?? '', degree: a.degree ?? '', level: '', major: a.major ?? '', start: '', end: a.graduation_year ?? '', gpa: a.gpa ?? '' });
-  if (!entries.length) return null;
+  if (!entries.length || NOT_MY_DEGREE.test(q)) return null;
 
   // 1. Field-of-study / major yes/no: "Is your degree in Computer Science?", "Do you have a degree in CS or related field?"
   const inField = /\b(?:degree|major|background|graduat(?:e|ed|ing)|bachelor'?s?|master'?s?|ph\.?d|doctorate|b\.?s\.?|m\.?s\.?)\b[^?]{0,30}\bin\s+([a-z0-9 /&+#.-]{2,60}?)(?:\s+or\s+(?:a\s+)?(?:related|similar|equivalent)\b|\?|$)/i.exec(q);
@@ -57,9 +70,10 @@ function educationAnswer(q: string, a: Applicant | Profile): Derived | null {
   }
 
   // 2. Degree-level yes/no: "Do you have a Bachelor's degree (or higher)?"
-  if (/\b(degree|diploma|bachelor|master|doctorate|ph\.?d|associate)\b/i.test(q)) {
+  const named = degreesIn(q);
+  if (/\b(degree|diploma|bachelor|master|doctorate|ph\.?d|associate)/i.test(named)) {
     // "A Bachelor's or Master's degree": either will do, so the lowest one asked.
-    const ranks = q.split(/\bor\b/i).map((part) => LEVEL_RANK[degreeLevel(part)] ?? 0).filter((r) => r > 0);
+    const ranks = named.split(/\bor\b/i).map((part) => LEVEL_RANK[degreeLevel(part)] ?? 0).filter((r) => r > 0);
     const askedRank = ranks.length ? Math.min(...ranks) : 0;
     if (askedRank > 0) {
       let bestRank = 0;
@@ -95,12 +109,12 @@ function educationAnswer(q: string, a: Applicant | Profile): Derived | null {
   const nowYear = new Date().getFullYear();
   const latestEnd = Math.max(0, ...entries.map((e) => Number(/\b(19|20)\d{2}\b/.exec(e.end ?? '')?.[0] ?? 0)));
   if (latestEnd > 0) {
-    if (/\b(currently enrolled|current student|currently attending|currently pursuing a degree)\b/i.test(q)) {
+    if (/\b(currently enrolled(?=\s*(?:\?|$|or\b|as\b|(?:in|at) (?:an? |any |your )?(?:[\w'’-]+ ){0,4}(?:school|college|university|degree|studies|program))\b|\s*\?|\s*$)|current student|currently attending|currently pursuing a degree)\b/i.test(q)) {
       return latestEnd < nowYear
         ? { value: 'No', why: `your most recent degree ended in ${latestEnd}` }
         : { value: 'Yes', why: `your expected graduation is ${latestEnd}` };
     }
-    if (/\b(have you (already )?graduated|completed your degree)\b/i.test(q)) {
+    if (/\b(have you (already )?graduated(?! from (?!(?:an? |your )?(?:[\w'’-]+ ){0,2}(?:college|university|school)\b))|completed your degree)\b/i.test(q)) {
       return latestEnd < nowYear
         ? { value: 'Yes', why: `you graduated in ${latestEnd}` }
         : null;
@@ -119,6 +133,7 @@ export function derivedAnswer(question: string, a: Applicant | Profile, ctx: { j
   if (edu) return edu;
   const asked = yearsAsked(q);
   if (asked != null) {
+    if (!OF_WORK.test(q) || NOT_OF_WORK.test(q)) return null;
     const have = yearsWorked(a);
     if (have == null) return null;
     // "5+ years of experience or a Master's degree": the years alone don't settle it.
@@ -137,7 +152,7 @@ export function derivedAnswer(question: string, a: Applicant | Profile, ctx: { j
     if (pref === 'remote') return null; // their call: they said they want remote
     const named = /\b(?:our|the) ([A-Z][a-zA-Z.]+(?: [A-Z][a-zA-Z.]+)*) office/.exec(question)?.[1] ?? '';
     const there = named && !/^(US|U\.S\.|United States)$/.test(named) ? norm(named) : city(job);
-    if (home && there && (there.includes(home) || home.includes(there))) return { value: 'Yes', why: `you live in ${a.city} and want ${pref || 'office or hybrid'} work` };
+    if (home && there && sameCity(home, there)) return { value: 'Yes', why: `you live in ${a.city} and want ${pref || 'office or hybrid'} work` };
     return null;
   }
   // "Are you (currently) employed by Deloitte?": only the resume settles a
@@ -150,6 +165,8 @@ export function derivedAnswer(question: string, a: Applicant | Profile, ctx: { j
     const there = exp.filter((e) => sameEmployer(e.company, employer));
     if (!there.length) return { value: 'No', why: `your resume doesn't list ${employer}` };
     const past = /\b(have been|were you|ever|previously|in the past|formerly)\b/i.test(q);
+    // "Amazon" and "Amazon Web Services" may be one employer, "Delta" and "Delta Dental" are not: only the person knows (#489).
+    if (!there.some((e) => exactEmployer(e.company, employer))) return null;
     if (there.some((e) => e.current) || past) return { value: 'Yes', why: `your resume lists ${employer}` };
     return null;
   }
@@ -226,8 +243,10 @@ export function namedEmployer(q: string): string | null | undefined {
 const EMPLOYMENT = /^(?:are|have|were|do|did) you(?:[\s,()/]+(?:you|are|were|have|has|had|been|be|or|and|ever|currently|current|presently|previously|formerly|recently|now|already|directly|either|before|in|the|past|at|any|time|point|last|within|\d+|months?|years?|employed|worked|working|by|with|for))*[\s,()/]*$/i;
 
 const SUFFIX = /\b(inc|llc|ltd|limited|corp|corporation|co|company|group|plc|gmbh|llp|lp|the|and|&)\b/g;
-function sameEmployer(company: string, named: string): boolean {
-  const a = norm(company).replace(SUFFIX, ' ').replace(/\s+/g, ' ').trim();
-  const b = norm(named).replace(SUFFIX, ' ').replace(/\s+/g, ' ').trim();
+const employerKey = (s: string) => norm(s).replace(SUFFIX, ' ').replace(/\s+/g, ' ').trim();
+const exactEmployer = (company: string, named: string) => employerKey(company) !== '' && employerKey(company) === employerKey(named);
+/** Whether two names are, or may be, one employer: the same, or one starting with the other. */
+export function sameEmployer(company: string, named: string): boolean {
+  const [a, b] = [employerKey(company), employerKey(named)];
   return !!a && !!b && (a === b || a.startsWith(b + ' ') || b.startsWith(a + ' '));
 }
