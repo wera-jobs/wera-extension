@@ -794,6 +794,16 @@ describe('the Wera panel', () => {
     expect(screen.getByText('Step 1 of 5 · My Information')).toBeInTheDocument();
   });
 
+  it('never calls an account step complete: its password is still to come (#423)', async () => {
+    const plan: PagePlan = { fields: [field('w1', 'Email', { purpose: 'email', value: 'ada@example.com', source: 'details', group: 'details' })], next: null, errors: 0, site: 'Workday', gate: 'Create your Workday account for this company, then press Autofill on the application.' };
+    fakeBackground({ job, info: { hasForm: true, gate: plan.gate }, frames: formPageFrames(plan), api: { suggest: () => ({ answers: [] }) } });
+    render(<App handle={handle('form')} show={show()} />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Autofill$/ }));
+    expect(await screen.findByRole('button', { name: /^Undo$/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Everything Wera can see is filled/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Completion')).not.toBeInTheDocument();
+  });
+
   it('says what went wrong, and still fills what it can', async () => {
     const plan: PagePlan = {
       fields: [
@@ -886,7 +896,7 @@ describe('the Wera panel', () => {
       api: { postingKeywords: () => ({ keywords: ['go', 'kubernetes', 'rust'], coverage: { matched: ['go', 'kubernetes'], missing: ['rust'], percent: 67 } }) },
     });
     render(<App handle={handle('posting')} show={show()} />);
-    await userEvent.click(await screen.findByRole('button', { name: /Your resume has 2 of this job's 3 keywords/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /Quick look: your resume has 2 of the 3 skills named on this page/ }));
     expect(screen.getByRole('img', { name: '67% of the keywords' })).toBeInTheDocument();
     expect(screen.getByText('rust')).toBeInTheDocument();
     // A posting has Save for the fit score: no second button for it here.
@@ -902,7 +912,7 @@ describe('the Wera panel', () => {
       api: { postingKeywords: () => ({ keywords: ['salesforce', 'negotiation', 'forecasting'], coverage: { matched: [], missing: ['salesforce', 'negotiation', 'forecasting'], percent: 0 } }) },
     });
     render(<App handle={handle('posting')} show={show()} />);
-    expect(await screen.findByRole('button', { name: /Your resume shows none of this job's 3 keywords yet/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Quick look: your resume shows none of the 3 skills named on this page yet/ })).toBeInTheDocument();
     expect(screen.queryByText(/0%/)).toBeNull();
   });
 

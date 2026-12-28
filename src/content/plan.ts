@@ -5,7 +5,7 @@
 import { gateOf } from './gate';
 import { startHasPassed } from '../shared/dates';
 import type { Applicant, FieldGroup, FieldPlan, FieldPurpose, FieldSnapshot, FillItem, FillResult, KnownAnswer, PagePlan, Profile, ValueSource } from '../shared/types';
-import { DIAL_CODE_ONLY, hasCodePicker, parsePhone, pickedCode } from './phone';
+import { countryName, DIAL_CODE_ONLY, hasCodePicker, parsePhone, pickedCode } from './phone';
 import { derivedAnswer } from './derived';
 import { datePart, ENTRY_PURPOSES, entryValue, findAdder, placeEntries, type Placed, type Section } from './entries';
 import { bestAnswer } from '../shared/answers';
@@ -413,11 +413,13 @@ function wholeAddress(fields: FieldPlan[], a: Applicant) {
  * number alone (Workday refuses one that repeats the code), and a country
  * code list gets the number's own country, not the one the user lives in.
  */
-function shapePhones(all: Field[], fields: FieldPlan[], a: Applicant) {
+function shapePhones(all: Field[], fields: FieldPlan[], a: Applicant, jobLocation = '') {
   const phone = parsePhone(a.phone ?? '', a.country ?? '');
   if (!phone) return;
   const els = new Map(all.map((f) => [f.id, f.el]));
   const split = fields.some((f) => f.purpose === 'phone_code');
+  const there = jobCountry(jobLocation);
+  const abroadJob = !!there && !sameCountry(there, countryName(phone.region) || (a.country ?? ''));
   for (const f of fields) {
     if (f.source !== 'details' && f.source !== 'saved') continue;
     if (f.purpose === 'phone') {
@@ -430,7 +432,7 @@ function shapePhones(all: Field[], fields: FieldPlan[], a: Applicant) {
         // Set to another country (Teamtailor starts on the company's): the whole number moves it to the right one.
         const code = pickedCode(el);
         f.value = code && code !== phone.calling ? phone.international : phone.national;
-      }
+      } else if (abroadJob) f.value = phone.international; // a plain box on a German form: +1 has to be in it (#414)
     }
   }
 }
@@ -531,7 +533,7 @@ export function planForm(root: ParentNode, a: Applicant | Profile, opts: PlanOpt
   const fields = all.map((f) => planField(f, a, opts, placed.get(f.id))).filter((p) => p.purpose !== null || p.label !== '' || p.required);
   sitesOwnGuess(fields, root);
   wholeAddress(fields, a);
-  shapePhones(all, fields, a);
+  shapePhones(all, fields, a, opts.jobLocation);
   settledAnswers(fields, a, opts);
   const doc = (root as Node).nodeType === 9 ? (root as Document) : (root as Node).ownerDocument;
   const site = doc ? siteFor(doc) : null;
