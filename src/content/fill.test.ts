@@ -163,8 +163,8 @@ describe('fillForm on harder forms', () => {
       <label for="start">Earliest start date</label><input id="start" type="date">
       <label for="pay">Desired salary</label><input id="pay" type="number">
       <label for="grad">Graduation date</label><input id="grad" placeholder="MM/DD/YYYY">`;
-    const out = await fillForm(document, { ...ada, start_date: 'November 3, 2026', salary_expectation: '$120k', graduation_year: '2025-05-15' }, {});
-    expect((document.getElementById('start') as HTMLInputElement).value).toBe('2026-11-03');
+    const out = await fillForm(document, { ...ada, start_date: 'November 3, 2099', salary_expectation: '$120k', graduation_year: '2025-05-15' }, {});
+    expect((document.getElementById('start') as HTMLInputElement).value).toBe('2099-11-03');
     expect((document.getElementById('pay') as HTMLInputElement).value).toBe('120000');
     expect((document.getElementById('grad') as HTMLInputElement).value).toBe('05/15/2025');
 

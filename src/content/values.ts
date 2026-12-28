@@ -3,10 +3,12 @@
 // whether the user worked for this company before), and shaped for the
 // field that takes it (dates for a date box, digits for a number box).
 import type { Applicant, FieldPurpose, Profile } from '../shared/types';
+import { parseDate } from '../shared/dates';
 import { normalizeUrl } from '../shared/details';
 import { firstChoice, OR } from '../shared/markers';
 import { yearsWorked } from '../shared/years';
 import { ENTRY_PURPOSES } from './entries';
+import { sameEmployer } from './derived';
 import { countryName, parsePhone } from './phone';
 import { veteranStatus } from '../shared/selfId';
 import { CA_PROVINCES, norm, stateName, US_NAMES, US_STATES } from './places';
@@ -80,7 +82,9 @@ export function valueFor(p: FieldPurpose, a: Applicant | Profile, ctx: ValueCont
       const here = ctx.company ? companyKey(ctx.company) : '';
       const jobs = (a as Profile).experience;
       if (!here || !jobs) return '';
-      return jobs.some((x) => companyKey(x.company) === here) ? 'yes' : 'no';
+      if (jobs.some((x) => companyKey(x.company) === here)) return 'yes';
+      // "Amazon Web Services" for a form of Amazon's: maybe one employer, so never a sure "no" (#489).
+      return jobs.some((x) => sameEmployer(x.company, ctx.company!)) ? '' : 'no';
     }
     case 'lgbtq': {
       const o = a.sexual_orientation ?? '';
@@ -127,29 +131,7 @@ export function valueFor(p: FieldPurpose, a: Applicant | Profile, ctx: ValueCont
   }
 }
 
-const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-
-/** A date in the value ("2026-11-01", "2026-11", "11/01/2026", "11/2026", "November 1, 2026", "November 2026"), or null. */
-export function parseDate(value: string): Date | null {
-  const t = value.trim();
-  let m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(t);
-  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  m = /^(\d{4})[-/](\d{1,2})$/.exec(t);
-  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, 1);
-  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);
-  if (m) return new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]));
-  m = /^(\d{1,2})\/(\d{4})$/.exec(t);
-  if (m) return new Date(Number(m[2]), Number(m[1]) - 1, 1);
-  m = /^([a-z]+)\.? (\d{1,2}),? (\d{4})$/i.exec(t);
-  const mon1 = m?.[1]?.toLowerCase().slice(0, 3) ?? '';
-  let month = mon1 ? MONTHS.findIndex((x) => x.startsWith(mon1)) : -1;
-  if (m && month >= 0) return new Date(Number(m[3]), month, Number(m[2]));
-  m = /^([a-z]+)\.? (\d{4})$/i.exec(t);
-  const mon2 = m?.[1]?.toLowerCase().slice(0, 3) ?? '';
-  month = mon2 ? MONTHS.findIndex((x) => x.startsWith(mon2)) : -1;
-  if (m && month >= 0) return new Date(Number(m[2]), month, 1);
-  return null;
-}
+export { parseDate };
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
