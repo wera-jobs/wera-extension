@@ -28,7 +28,7 @@ function applyStep(url: string): boolean {
   return applyAddress(url) || /[?&]mode=(apply|login)\b/i.test(url) || /\.icims\.com\/jobs\/\d+\/[^?]*\/login\b/i.test(url);
 }
 
-const APPLY = /^\s*(apply|apply now|apply (for|to) (this|the) (job|position|role|opening|vacancy)|apply (online|here|today)|easy apply|quick apply|apply on (the )?(company|employer)('s)? (site|website)|(start|begin) (your |my )?application|submit (your |my )?application|i'?m interested|(jetzt |hier |online )?bewerben|(auf diese stelle|für diese stelle) bewerben|postuler( maintenant| à cette offre)?|candidatez|solicitar( empleo| ahora)?|aplicar( ahora)?|postular(me|se)?|candidatar(-se)?|candidati( ora)?|solliciteer( nu)?|solliciteren)\s*[→›>]?\s*$/i;
+const APPLY = /^\s*(apply|apply now|apply (for|to) (this|the) (job|position|role|opening|vacancy)|apply (online|here|today)|easy apply|quick apply|apply on (the )?(company|employer)('s)? (site|website)|(start|begin) (your |my )?application|submit (your |my )?application|i'?m interested|me interesa|(jetzt |hier |online )?bewerben|(auf diese stelle|für diese stelle) bewerben|postuler( maintenant| à cette offre)?|candidatez|solicitar( empleo| ahora)?|aplicar( ahora)?|postular(me|se)?|candidatar(-se)?|candidati( ora)?|solliciteer( nu)?|solliciteren)\s*[→›>]?\s*$/i;
 const SECTIONS = [
   /responsibilit/i, /qualification/i, /requirement/i, /what you('|’)?ll do/i, /about the (role|job|position|team)/i,
   /about you/i, /benefits/i, /job description/i, /years of (professional |relevant )?experience/i,
@@ -36,6 +36,14 @@ const SECTIONS = [
 ];
 // A job's address that no longer has the job.
 const GONE = /\b(page|job|position|posting|role) (was )?not found\b|^(404|not found)\b|no longer (available|accepting|open)\b|job (has )?(expired|closed)\b/i;
+
+// A job's page that says so itself, its description still there (JazzHR, Dayforce, #491).
+const CLOSED = /(?<!\b(?:once|when|until|till|if|after|before|unless|whether) )\b(?:this|the) (?:job|position|posting|role|opening|vacancy|requisition)(?: \w+){0,6} (?:(?:is |are )?no longer (?:available|accepting|active|open|posted)|(?:has|have) (?:been |now )?(?:filled|closed|expired|removed)|is (?:now |currently )?(?:closed|filled|expired|inactive))\b|\bno longer accepting applications\b/i;
+
+/** Whether the page says its job is closed and offers no way to apply. */
+function saysClosed(doc: Document): boolean {
+  return CLOSED.test((doc.body?.textContent ?? '').replace(/\s+/g, ' ')) && !findApply(doc);
+}
 
 /** The page's job title as people see it: the main visible heading (ignoring hidden modals like Oracle's "Are You Still With Us?"). */
 function headline(doc: Document): string {
@@ -191,6 +199,7 @@ export function pageKind(doc: Document): PageKind {
   const shown = pageDocument(doc);
   if (shown !== doc) return pageKind(shown);
   if (hasApplicationForm(doc) || hasPreFormGate(doc)) return 'form';
+  if ((readJobPosting(doc, url) || isJobUrl(url)) && saysClosed(doc)) return null;
   if (readJobPosting(doc, url)) return 'posting';
   // A job's address: its title as the heading, or (a site that heads it otherwise, Jobvite) a way to
   // apply and a posting's sections. A closed job's page has neither, or says it is gone.

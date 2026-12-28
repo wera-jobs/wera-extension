@@ -58,7 +58,7 @@ const RULES: [FieldPurpose, RegExp][] = [
   ['citizen_of', /^(?!.*(permanent resident|green card|or resident)).*(are you an? .{0,30}\bcitizen\b|\bcitizen of (the )?[a-z .]+\?)/],
   // "Are you currently located in the US?": the details' country says.
   ['in_country', /^(are you|do you) (currently |presently |now )?(located|based|living|live|reside|residing|working) (in|within)\b/],
-  ['over_18', /\b(18|eighteen)\b.{0,20}(years|older|age)|at least 18|legal (working )?age|over (the age of )?18/],
+  ['over_18', /\b(18|eighteen)\b.{0,20}(years|older|age)|at least 18|legal (working )?age|over (the age of )?18|\bare you 18\+/],
   ['willing_to_travel', /^(?!.*percent).*((willing|able|open) to travel|travel (requirement|up to|is required)|\d+ ?% (of the time )?travel)/],
   ['security_clearance', /clearance/],
   ['citizenship', /^(your |what is your |what are your |country of )?(citizenship|nationality)\b|^(what|which) (citizenships?|nationalit(y|ies)|country)\b.*\b(citizen|hold|national)|country of (citizen|nationality)|^passport country\b|staatsangehorigkeit|staatsburgerschaft|nationalite|nacionalidad|nationaliteit/],
@@ -67,7 +67,7 @@ const RULES: [FieldPurpose, RegExp][] = [
   // What the applicant wants: "our compensation is standardized..." is a notice.
   ['salary_expectation', /^(desired |expected |target |your )?(salary|compensation|pay)( expectations?| range| requirements?)?$|(salary|compensation|pay) (expectation|requirement|range you)|(desired|expected|target|minimum) (annual |base |total )?(salary|compensation|pay)|gehaltsvorstellung|gehaltswunsch|jahresgehalt|pretentions salariales|salaire souhaite|expectativa salarial|salario deseado|pretension salarial|salarisindicatie|salarisverwachting/],
   ['today', /today'?s date|date (signed|of signature)|signature date|^date$/],
-  ['start_date', /^(?!.*\b(school|college|university|degree|program|current (job|role|position|employer|company))\b).*(start date|available to (start|begin)|availab(le|ility) (for|to) (full|part|work)|earliest (possible |available )?(start|availability)|earliest .{0,30}\b(start|begin)\b|soonest available|when can you start|date available|availability date|when (are|would) you (be )?available|eintrittstermin|startdatum|verfugbarkeit|date de disponibilite|date de debut|fecha de inicio|disponibilidad|beschikbaarheid|beschikbaar per)/],
+  ['start_date', /^(?!.*\b(school|college|university|degree|program|current (job|role|position|employer|company))\b).*(start date|available to (start|begin)|availab(le|ility) (for|to) (full|part|work)|earliest (possible |available )?(start|availability)|earliest .{0,30}\b(start|begin)\b|soonest available|when can you start|date available|availability date|when (are|would) you (be )?available|eintrittstermin|\bab wann\b.{0,40}\b(starten|anfangen|beginnen|verfugbar)|startdatum|verfugbarkeit|date de disponibilite|date de debut|fecha de inicio|disponibilidad|beschikbaarheid|beschikbaar per)/],
   ['lgbtq', /lgbt|queer community/],
   ['skills', /^(technical |key |relevant |your )?skills\b|^skill set|list (your )?skills|\bkenntnisse\b|competences|habilidades|vaardigheden/],
   ['languages', /language skill|^languages?\b|^(?!.*programming).*(languages? (do you )?(speak|spoken|fluent)|which languages|language proficiency|fluent in|languages you speak|(preferred|select|choose|application|communication|your|consent) language\b)|sprachkenntnisse|\bsprachen?\b|\blangues?\b|\bidiomas?\b|\btalen\b|taalkennis/],

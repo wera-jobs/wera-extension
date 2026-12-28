@@ -3,7 +3,7 @@
 // put back. Only the first write counts: "Fill again" never makes Wera's
 // own value the thing Undo returns to.
 import { ariaChecked, collectFields, isRichText, type Field } from './fields';
-import { comboboxChoice, enterValue, press, setNativeValue, setRichText } from './fill';
+import { comboboxChoice, enterValue, press, setNativeValue, setRichText, uploadedFileName, wait } from './fill';
 
 type Before =
   | { kind: 'text'; value: string; rich: boolean }
@@ -135,7 +135,10 @@ async function putBack(f: Field, b: Before): Promise<boolean> {
       b.files.forEach((file) => dt.items.add(file));
       input.files = dt.files;
       input.dispatchEvent(new Event('change', { bubbles: true }));
-      return true;
+      if (b.files.length) return true;
+      // A site that uploads at once keeps the file whatever the box holds: say so (#492).
+      await wait(150);
+      return !input.isConnected || !uploadedFileName(input);
     }
     case 'choice': {
       if (!b.value) {

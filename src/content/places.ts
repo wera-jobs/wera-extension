@@ -84,10 +84,23 @@ export function countryIn(question: string): string {
   return found.length === 1 ? found[0]! : '';
 }
 
+// Places whose names hold a country's or a people's that they are not in or not all of (#488).
+const REGIONS: [RegExp, string][] = [
+  [/ (?:new mexico|gulf of mexico|new england) /g, ''],
+  [/ british columbia /g, 'Canada'],
+  [/ northern ireland /g, 'United Kingdom'],
+];
+// US towns named after a country: "Peru, Indiana", "Mexico, MO".
+const NAMESAKES = new RegExp(`\\b(?:Peru|Mexico|Poland|Norway|China|Denmark|Holland|Egypt),\\s*(?:${[...Object.keys(US_STATES), ...Object.values(US_STATES)].join('|')})\\b`, 'g');
+
 /** Every country a question names. */
 export function countriesIn(question: string): string[] {
   const found = new Set<string>();
-  const text = ` ${norm(question)} `;
+  let text = ` ${norm(question.replace(NAMESAKES, ' '))} `;
+  for (const [name, country] of REGIONS) {
+    if (country && text.search(name) >= 0) found.add(country);
+    text = text.replace(name, ' ');
+  }
   for (const [c, other] of COUNTRIES) {
     for (const name of [norm(c), ...other]) {
       // Skip 2-letter ISO codes in prose ("in", "no", "at", "be", "it", "us", "my", "co", "or", etc.) except "uk".
@@ -106,6 +119,9 @@ export function countriesIn(question: string): string[] {
 export function countryAnswer(question: string, mine: string): string {
   const asked = countryIn(question);
   if (!asked || !mine.trim()) return '';
+  // Living in Canada does not say whether it is in British Columbia.
+  const text = ` ${norm(question)} `;
+  if (sameCountry(asked, mine) && REGIONS.some(([name, country]) => country === asked && text.search(name) >= 0)) return '';
   return sameCountry(asked, mine) ? 'yes' : 'no';
 }
 
@@ -136,8 +152,13 @@ export function jobCountry(place: string): string {
   const named = countryIn(place);
   if (named) return named;
   const text = ` ${norm(place)} `;
-  const usState = Object.entries(US_STATES).some(([code, name]) => text.includes(` ${norm(name)} `) || new RegExp(`,\\s*${code}\\b`).test(place));
-  if (usState) return '';
   const found = new Set(CITIES.filter(([, cities]) => cities.some((c) => text.includes(` ${c} `))).map(([c]) => c));
-  return found.size === 1 ? [...found][0]! : '';
+  const city = found.size === 1 ? [...found][0]! : '';
+  if (Object.values(US_STATES).some((name) => text.includes(` ${norm(name)} `))) return '';
+  // A code after the city: its country's own ("Munich, DE", "Bogota, CO"), else a US state's ("Manchester, NH").
+  const code = /[,\s]\s*([A-Z]{2})\b(?!.*[,\s][A-Z]{2}\b)/.exec(place)?.[1] ?? '';
+  if (US_STATES[code]) return city && countryAliases(city).includes(code.toLowerCase()) ? city : '';
+  // "London, Ontario" is in Canada.
+  if (CA_PROVINCES[code] || Object.values(CA_PROVINCES).some((name) => text.includes(` ${norm(name)} `))) return 'Canada';
+  return city;
 }

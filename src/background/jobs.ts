@@ -363,7 +363,12 @@ async function submitted(api: WeraApi, tabId: number, url: string, tabUrl = url)
   const host = hostOf(url);
   const flow = host ? await loadFlow(tabId, host) : null;
   const formSeen = !!seen?.formAt && Date.now() - seen.formAt < FORM_TTL && sameApplication(seen, url, tabUrl);
-  if (!settings.autoApplied || (!flow && !formSeen)) return { state: 'off' };
+  if (!flow && !formSeen) return { state: 'off' };
+  if (!settings.autoApplied) {
+    // Not marked in Wera, as they chose; the queue still says it was sent (#493).
+    void queueSubmitted(tabId).catch(() => {});
+    return { state: 'off' };
+  }
   const sent = !!seen?.sentAt && Date.now() - seen.sentAt < SEND_TTL;
   const close = sent && settings.closeTabAfterApply;
   if (sent) await notePage(tabId, { sentAt: 0 });
