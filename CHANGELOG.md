@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.27.4](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.27.3...wera-extension-v0.27.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* **autofill:** put the country code in a phone on a form abroad ([#414](https://github.com/wera-jobs/wera-extension/issues/414)) ([b0b6467](https://github.com/wera-jobs/wera-extension/commit/b0b6467fcdaf224498a781ede677824129842488))
+* **panel:** make room on pages with a full-width root ([#422](https://github.com/wera-jobs/wera-extension/issues/422)) ([ac3ea99](https://github.com/wera-jobs/wera-extension/commit/ac3ea990c20005473ff2b50f1e375b52b23b1ae3))
+* **panel:** never call an account step complete, and name the quick skill count for what it is ([#423](https://github.com/wera-jobs/wera-extension/issues/423), [#430](https://github.com/wera-jobs/wera-extension/issues/430)) ([0340d97](https://github.com/wera-jobs/wera-extension/commit/0340d97898b6b9c337fb0a42398e297397b800d1))
+* what was left of [#414](https://github.com/wera-jobs/wera-extension/issues/414), [#422](https://github.com/wera-jobs/wera-extension/issues/422), [#423](https://github.com/wera-jobs/wera-extension/issues/423) and [#430](https://github.com/wera-jobs/wera-extension/issues/430) ([b3cf611](https://github.com/wera-jobs/wera-extension/commit/b3cf611d33dfaa1633d55e5e952fd73e7216844a))
+
 ## [0.27.3](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.27.2...wera-extension-v0.27.3) (2026-12-28)
 
 
