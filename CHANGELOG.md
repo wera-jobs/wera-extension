@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.27.3](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.27.2...wera-extension-v0.27.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **autofill:** answer only questions about work from years of experience, and only degrees from a degree ([#486](https://github.com/wera-jobs/wera-extension/issues/486), [#487](https://github.com/wera-jobs/wera-extension/issues/487)) ([e31e111](https://github.com/wera-jobs/wera-extension/commit/e31e1118afcbd559d838e9293b0c23ca6e0a6f5c))
+* **autofill:** read German start dates, pay with a bonus, and mark queued jobs sent ([#493](https://github.com/wera-jobs/wera-extension/issues/493)) ([39d5420](https://github.com/wera-jobs/wera-extension/commit/39d542088992dc9a89abde029952f9a62142c2ef))
+* **autofill:** read written and day-first dates, and never deny a past employer with a similar name ([#489](https://github.com/wera-jobs/wera-extension/issues/489), [#490](https://github.com/wera-jobs/wera-extension/issues/490)) ([b1e9688](https://github.com/wera-jobs/wera-extension/commit/b1e9688e68fff6e386a7c72de4d244c5ae00cc86))
+* **autofill:** stop reading New Mexico as Mexico and British Columbia as the UK ([#488](https://github.com/wera-jobs/wera-extension/issues/488)) ([d6f0419](https://github.com/wera-jobs/wera-extension/commit/d6f04198a7a19a200897a188032586f3110b2365))
+* December 27 review ([934728d](https://github.com/wera-jobs/wera-extension/commit/934728df67e789fa2c8989501ad9933fad391dcc))
+* **panel:** offer no Autofill on a posting that says it is closed ([#491](https://github.com/wera-jobs/wera-extension/issues/491)) ([33979f2](https://github.com/wera-jobs/wera-extension/commit/33979f23e22257069087849bd3cc40cac67b7071))
+* **undo:** say when a site kept the file ([#492](https://github.com/wera-jobs/wera-extension/issues/492)) ([772fb2f](https://github.com/wera-jobs/wera-extension/commit/772fb2f46be0a475c1f009f7f4c4e2b76d0b4bea))
+
 ## [0.27.2](https://github.com/wera-jobs/wera-extension/compare/wera-extension-v0.27.1...wera-extension-v0.27.2) (2026-12-24)
 
 
